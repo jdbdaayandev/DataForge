@@ -2,7 +2,8 @@ import type {
     DatabaseEngine,
     ConnectionStatus,
     ColumnInfo,
-    IndexInfo
+    IndexInfo,
+    ForeignKeyInfo
 } from '@shared/types/database.types'
 
 export type {
@@ -53,6 +54,7 @@ export interface ExplorerNode {
 
     column?: ColumnInfo
     index?: IndexInfo
+    foreignKey?: ForeignKeyInfo
 
     isSystem?: boolean
     isLoading?: boolean

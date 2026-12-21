@@ -28,6 +28,10 @@ import {
     sortIndexes
 } from '@/features/tables/utils/index.utils'
 
+import {
+    sortForeignKeys
+} from '@/features/tables/utils/foreign-key.utils'
+
 function createTableNode(
     connection: ConnectionProfile,
     table: TableInfo,
@@ -53,20 +57,23 @@ function createTableNode(
         ...reference
     }
 
-    const structureKey =
-        getStructureKey(
-            connection.id,
-            reference
-        )
+    const structureKey = getStructureKey(
+        connection.id,
+        reference
+    )
 
-    const entry =
-        structures[structureKey]
+    const entry = structures[structureKey]
 
     const columns =
         entry?.data?.columns ?? []
 
     const indexes =
         entry?.data?.indexes ?? []
+
+    const foreignKeys =
+        entry?.data?.foreignKeys ?? []
+
+    // Columns
 
     const columnNodes: ExplorerNode[] =
         [...columns]
@@ -92,6 +99,8 @@ function createTableNode(
                 column
             }))
 
+    // Indexes
+
     const indexNodes: ExplorerNode[] =
         sortIndexes(indexes).map(index => ({
 
@@ -109,6 +118,28 @@ function createTableNode(
 
             index
         }))
+
+    // Foreign Keys
+
+    const foreignKeyNodes: ExplorerNode[] =
+        sortForeignKeys(foreignKeys).map(
+            foreignKey => ({
+
+                id: JSON.stringify([
+                    id,
+                    'foreignKey',
+                    foreignKey.name
+                ]),
+
+                name: foreignKey.name,
+
+                type: 'foreignKey',
+
+                ...context,
+
+                foreignKey
+            })
+        )
 
     const children: ExplorerNode[] = []
 
@@ -154,6 +185,27 @@ function createTableNode(
                 isLoaded: true,
 
                 children: indexNodes
+            })
+
+            children.push({
+
+                id: JSON.stringify([
+                    id,
+                    'foreignKeys'
+                ]),
+
+                name:
+                    `Foreign Keys (${foreignKeys.length})`,
+
+                type: 'folder',
+
+                folderType: 'foreignKeys',
+
+                ...context,
+
+                isLoaded: true,
+
+                children: foreignKeyNodes
             })
         }
     }
@@ -222,8 +274,7 @@ function createDatabaseNode(
                         'tables'
                     ]),
 
-                    name:
-                        `Tables (${tables.length})`,
+                    name: `Tables (${tables.length})`,
 
                     type: 'folder',
 
@@ -236,7 +287,6 @@ function createDatabaseNode(
                     isLoaded: true,
 
                     children: tables.map(table =>
-
                         createTableNode(
                             connection,
                             table,
@@ -250,8 +300,7 @@ function createDatabaseNode(
                         'views'
                     ]),
 
-                    name:
-                        `Views (${views.length})`,
+                    name: `Views (${views.length})`,
 
                     type: 'folder',
 
@@ -264,7 +313,6 @@ function createDatabaseNode(
                     isLoaded: true,
 
                     children: views.map(view =>
-
                         createTableNode(
                             connection,
                             view,

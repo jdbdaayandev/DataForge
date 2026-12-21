@@ -25,6 +25,9 @@ import TableStructurePanel
 import TableIndexesPanel
     from '@/features/tables/components/TableIndexesPanel'
 
+import TableForeignKeysPanel
+    from '@/features/tables/components/TableForeignKeysPanel'
+
 type TableSection =
     | 'data'
     | 'structure'
@@ -99,7 +102,7 @@ export default function TablePage({
                 'Table indexes',
 
             foreignKeys:
-                'Foreign key information will be implemented in Phase 3.4.',
+                'Foreign key relationships',
 
             sql:
                 'SQL definition will be implemented in a later phase.'
@@ -150,6 +153,17 @@ export default function TablePage({
                 return (
 
                     <TableIndexesPanel
+                        key={node.id}
+                        node={node}
+                    />
+
+                )
+
+            case 'foreignKeys':
+
+                return (
+
+                    <TableForeignKeysPanel
                         key={node.id}
                         node={node}
                     />

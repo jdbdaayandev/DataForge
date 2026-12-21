@@ -2,6 +2,7 @@ import {
     useEffect,
     useId,
     useMemo,
+    useRef,
     useState
 } from 'react'
 
@@ -547,6 +548,67 @@ export default function TableDataPanel({
     }, [generationContext, hasChanges, isEditing, staleDraft, tabId, workspaceLock, blockedReason, connectionSaving, generation])
 
 
+    // Only the explicitly requested post-commit load can complete reconciliation.
+    const reconciliationRef = useRef<{
+        expectedKey: string
+        previousKey: string
+        previousSnapshotId: string
+        connectionId: string
+        connectedAt: number
+        generationId: string
+        requestId: string
+        resolve: () => void
+        reject: (error: Error) => void
+        timer: ReturnType<typeof setTimeout>
+    } | null>(null)
+
+    useEffect(() => {
+        return () => {
+            const pending = reconciliationRef.current
+            if (!pending) return
+            reconciliationRef.current = null
+            clearTimeout(pending.timer)
+            pending.reject(new Error('Workspace unmounted during reconciliation.'))
+        }
+    }, [])
+
+    useEffect(() => {
+        const pending = reconciliationRef.current
+        if (!pending) return
+        const finish = (message?: string): void => {
+            reconciliationRef.current = null
+            clearTimeout(pending.timer)
+            if (message) pending.reject(new Error(message))
+            else pending.resolve()
+        }
+        const sessions = useConnectionSessionStore.getState()
+        const session = sessions.sessions[pending.connectionId]
+        const current = useDraftGenerationStore.getState().getGeneration(tabId)
+        if (connectionId !== pending.connectionId || !isConnected || isPending ||
+            session?.status !== 'connected' || session.connectedAt !== pending.connectedAt ||
+            sessions.pendingIds.includes(pending.connectionId) ||
+            current?.id !== pending.generationId || current.requestId !== pending.requestId ||
+            current.status !== 'committed') {
+            finish('Session or generation changed during reconciliation.')
+            return
+        }
+        if (loadRequestKey !== pending.expectedKey) {
+            if (loadRequestKey !== pending.previousKey) finish('Refresh was superseded.')
+            return
+        }
+        if (error) { finish(error); return }
+        if (isLoading) return
+        if (!result || !isSnapshotCurrent || !snapshotId ||
+            snapshotId === pending.previousSnapshotId || loadedConnectedAt !== pending.connectedAt) {
+            finish('Fresh snapshot could not be verified.')
+            return
+        }
+        if (hasChanges || isEditing || staleDraft) return
+        finish()
+    }, [tabId, connectionId, isConnected, isPending, loadRequestKey, error,
+        isLoading, result, isSnapshotCurrent, snapshotId, loadedConnectedAt,
+        hasChanges, isEditing, staleDraft, generation])
+
     const save = useSaveChanges({
         tabId,
         getCurrentContext: () => {
@@ -563,12 +625,26 @@ export default function TableDataPanel({
             return { connectionId, connectedAt: loadedConnectedAt, requestKey,
                 snapshotId: generationContext.snapshotId, generationId: currentGeneration.id }
         },
-        onSuccess: () => {
+        onSuccess: async (_result, draft) => {
+            if (reconciliationRef.current) throw new Error('Reconciliation already pending.')
             edits.discardChanges()
             mutations.discardMutations()
             setSelection(null)
             setSaveError(null)
-            refresh()
+            await new Promise<void>((resolve, reject) => {
+                const expectedKey = refresh()
+                const timer = setTimeout(() => {
+                    reconciliationRef.current = null
+                    reject(new Error('Post-commit refresh timed out.'))
+                }, 30000)
+                reconciliationRef.current = {
+                    expectedKey, previousKey: loadRequestKey,
+                    previousSnapshotId: draft.snapshotId,
+                    connectionId: draft.connectionId, connectedAt: draft.connectedAt,
+                    generationId: draft.generationId, requestId: draft.requestId,
+                    resolve, reject, timer
+                }
+            })
         }
     })
 

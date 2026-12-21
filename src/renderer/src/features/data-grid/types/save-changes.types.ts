@@ -25,5 +25,5 @@ export interface SaveChangesState {
 export interface UseSaveChangesOptions {
     tabId: string
     getCurrentContext: () => SaveChangesContext | null
-    onSuccess: (result: MutationResult) => void
+    onSuccess: (result: MutationResult, draft: TrackedSaveChangesDraft) => Promise<void>
 }

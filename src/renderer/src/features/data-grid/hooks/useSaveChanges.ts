@@ -89,6 +89,7 @@ export function useSaveChanges(options: UseSaveChangesOptions) {
         let retain = false
         let committed: SaveChangesState['result'] = null
         const ids = [tabId, draft.generationId, draft.requestId] as const
+
         const connectionId = draft.connectionId
 
         function requireVerification(message: string): void {
@@ -133,14 +134,20 @@ export function useSaveChanges(options: UseSaveChangesOptions) {
                 requireVerification('Commit confirmed, but the draft could not be marked committed.')
                 return
             }
-            // Keep the workspace locked until the next phase verifies a fresh snapshot.
+            // Keep both locks until the panel verifies the requested fresh snapshot.
             retain = true
             if (!mountedRef.current || optionsRef.current.tabId !== tabId ||
                 !contextsMatch(draft, optionsRef.current.getCurrentContext())) {
                 requireVerification('Commit confirmed, but the original workspace changed.')
                 return
             }
-            optionsRef.current.onSuccess(committed)
+            await optionsRef.current.onSuccess(committed, draft)
+            if (!mountedRef.current || optionsRef.current.tabId !== tabId ||
+                !generations.markReconciled(...ids)) {
+                requireVerification('Commit confirmed, but reconciliation could not be completed.')
+                return
+            }
+            retain = false
             updateState({ ...current, status: 'success', result: committed, error: null })
         } catch {
             if (begun) requireVerification('The save lifecycle could not be safely completed.')

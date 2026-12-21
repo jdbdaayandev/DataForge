@@ -154,7 +154,7 @@ export function useTableData(
         currentPagination
 
     const [revision, setRevision] =
-        useState(0)
+        useState('initial')
 
     // -------------------------------------
     // Table data state
@@ -476,7 +476,9 @@ export function useTableData(
     // Refresh
     // -------------------------------------
 
-    const refresh = useCallback(() => {
+    const refresh = useCallback((): string => {
+
+        const ticket = globalThis.crypto.randomUUID()
 
         setState(previous => ({
             ...previous,
@@ -486,9 +488,10 @@ export function useTableData(
             isLoading: true,
             error: null
         }))
-        setRevision(previous => previous + 1)
+        setRevision(ticket)
+        return JSON.stringify([contextKey, page, pageSize, ticket])
 
-    }, [])
+    }, [contextKey, page, pageSize])
 
     // -------------------------------------
     // Go to page

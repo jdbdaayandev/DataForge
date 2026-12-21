@@ -46,6 +46,7 @@ import {
     useRecordMutations
 } from '@/features/data-grid/hooks/useRecordMutations'
 
+import { useWorkspaceLockStore } from '@/features/workspace/stores/workspace-lock.store'
 import { useSaveChanges } from '@/features/data-grid/hooks/useSaveChanges'
 import { useMutationGuardStore } from '@/features/data-grid/stores/mutation-guard.store'
 import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
@@ -83,6 +84,7 @@ import PendingRecordsPanel
     from '@/features/data-grid/components/PendingRecordsPanel'
 
 interface TableDataPanelProps {
+    tabId: string
     node: ExplorerNode
 
     onDirtyChange?: (
@@ -132,6 +134,7 @@ function quoteIdentifier(
 }
 
 export default function TableDataPanel({
+    tabId,
     node,
     onDirtyChange
 }: TableDataPanelProps): React.JSX.Element {
@@ -503,7 +506,10 @@ export default function TableDataPanel({
     )
     const [saveError, setSaveError] = useState<string | null>(null)
 
+    const workspaceLock = useWorkspaceLockStore(state => state.locks[tabId])
+
     const save = useSaveChanges({
+        tabId,
         getCurrentContext: () => {
             if (!connectionId || loadedConnectedAt === null ||
                 !isSnapshotCurrent || staleDraft || !metadataReady) return null
@@ -523,9 +529,21 @@ export default function TableDataPanel({
         }
     })
 
-    const requiresVerification = Boolean(blockedReason || save.requiresVerification)
-    const interactionLocked = save.isOpen || save.isSaving || connectionSaving
-    const mutationLocked = interactionLocked || requiresVerification
+    const requiresVerification = Boolean(
+        blockedReason || save.requiresVerification ||
+        workspaceLock?.reason === 'verification-required'
+    )
+    const interactionLocked = save.isOpen || save.isSaving || connectionSaving ||
+        workspaceLock?.reason === 'saving'
+    const mutationLocked = interactionLocked || requiresVerification || Boolean(workspaceLock)
+    const verificationMessage = blockedReason ?? workspaceLock?.message ?? save.error
+
+    function isLiveMutationLocked(): boolean {
+        const guard = useMutationGuardStore.getState()
+        return mutationLocked || useWorkspaceLockStore.getState().isLocked(tabId) ||
+            Boolean(connectionId && (guard.isBlocked(connectionId) ||
+                guard.activeConnections.includes(connectionId)))
+    }
 
     const editable =
         !mutationLocked &&
@@ -548,7 +566,7 @@ export default function TableDataPanel({
         hasChanges && !isEditing && !staleDraft && !mutationLocked
     )
 
-    const dirty = hasChanges || isEditing || interactionLocked
+    const dirty = hasChanges || isEditing || mutationLocked
 
     useEffect(() => {
         onDirtyChange?.(dirty)
@@ -665,7 +683,7 @@ export default function TableDataPanel({
     }
 
     function handleSave(): void {
-        if (!canSave || !connectionId || !tableReference || !result ||
+        if (isLiveMutationLocked() || !canSave || !connectionId || !tableReference || !result ||
             loadedConnectedAt === null) return
         setSaveError(null)
         try {
@@ -688,7 +706,7 @@ export default function TableDataPanel({
     }
 
     function handleRefresh(): void {
-        if (navigationLocked) {
+        if (navigationLocked || isLiveMutationLocked()) {
             return
         }
 
@@ -707,7 +725,7 @@ export default function TableDataPanel({
     }
 
     function handleDiscard(): void {
-        if (interactionLocked) return
+        if (isLiveMutationLocked()) return
         setSaveError(null)
         if (
             hasChanges &&
@@ -718,13 +736,15 @@ export default function TableDataPanel({
             return
         }
 
+        if (isLiveMutationLocked()) return
+
         edits.discardChanges()
 
         mutations.discardMutations()
     }
 
     function handleInsert(): void {
-        if (mutationLocked) return
+        if (isLiveMutationLocked()) return
         if (
             isEditing ||
             staleDraft ||
@@ -737,7 +757,7 @@ export default function TableDataPanel({
     }
 
     function handleDelete(): void {
-        if (mutationLocked) return
+        if (isLiveMutationLocked()) return
         if (
             selectedRow === null ||
             !canDeleteSelected ||
@@ -757,6 +777,7 @@ export default function TableDataPanel({
     ): boolean {
         return (
             editable &&
+            !isLiveMutationLocked() &&
             !mutations.isDeleted(rowIndex) &&
             edits.canEditCell(
                 rowIndex,
@@ -787,7 +808,7 @@ export default function TableDataPanel({
     function navigate(
         action: () => void
     ): void {
-        if (navigationLocked) {
+        if (navigationLocked || isLiveMutationLocked()) {
             return
         }
 
@@ -843,10 +864,10 @@ export default function TableDataPanel({
                     readOnlyReason
                 }
 
-                isSaving={save.isSaving || connectionSaving}
+                isSaving={save.isSaving || connectionSaving || workspaceLock?.reason === 'saving'}
                 canSave={canSave}
                 requiresVerification={requiresVerification}
-                saveBlockedReason={blockedReason ?? (!MUTATION_WRITES_ENABLED && hasChanges
+                saveBlockedReason={verificationMessage ?? (!MUTATION_WRITES_ENABLED && hasChanges
                     ? 'Saving is disabled pending transaction safety verification.' : null)}
                 onSave={handleSave}
                 onRefresh={handleRefresh}
@@ -860,13 +881,21 @@ export default function TableDataPanel({
                     {saveError ?? save.error}
                 </div>
             )}
+            {requiresVerification && (
+                <div role="alert" className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    <Lock size={14}/>
+                    {verificationMessage ?? 'Transaction verification is required. Pending changes are protected.'}
+                </div>
+            )}
             {/* Pending Changes Notice */}
 
             {hasChanges ? (
                 <div className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
                     <Pencil size={13}/>
 
-                    {staleDraft
+                    {requiresVerification
+                        ? 'Pending changes are protected until transaction reconciliation.'
+                        : staleDraft
                         ? 'The original data context changed. Discard pending changes before continuing.'
                         : 'Pending changes are stored locally until committed.'}
                 </div>
@@ -1043,7 +1072,7 @@ export default function TableDataPanel({
                             }
 
                             onCommitEdit={
-                                value => { if (!mutationLocked) edits.commitEdit(value) }
+                                value => { if (!isLiveMutationLocked()) edits.commitEdit(value) }
                             }
 
                             onCancelEdit={
@@ -1069,11 +1098,11 @@ export default function TableDataPanel({
                 rowOffset={rowOffset}
 
                 onRemoveInserted={
-                    id => { if (!mutationLocked) mutations.removeInsertedRecord(id) }
+                    id => { if (!isLiveMutationLocked()) mutations.removeInsertedRecord(id) }
                 }
 
                 onRestoreDeleted={
-                    id => { if (!mutationLocked) mutations.restoreRecordById(id) }
+                    id => { if (!isLiveMutationLocked()) mutations.restoreRecordById(id) }
                 }
             />
 
@@ -1149,7 +1178,7 @@ export default function TableDataPanel({
 
                     onSubmit={record => {
                         if (
-                            !mutationLocked &&
+                            !isLiveMutationLocked() &&
                             !staleDraft &&
                             canInsertRecords
                         ) {

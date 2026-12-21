@@ -16,12 +16,23 @@ import {
     useMutationGuardStore
 } from '../stores/mutation-guard.store'
 
+import {
+    acquireWorkspaceSaveLock,
+    releaseWorkspaceSaveLock,
+    retainWorkspaceVerificationLock,
+    isWorkspaceSaveBlocked
+} from '../../workspace/utils/workspace-save-lock.utils'
+
 import type {
     SaveChangesContext,
     SaveChangesDraft,
     SaveChangesState,
     UseSaveChangesOptions
 } from '../types/save-changes.types'
+
+// =========================================
+// Initial state
+// =========================================
 
 const INITIAL_STATE: SaveChangesState = {
 
@@ -36,9 +47,9 @@ const INITIAL_STATE: SaveChangesState = {
     requiresVerification: false
 }
 
-// -----------------------------------------
+// =========================================
 // Compare database contexts
-// -----------------------------------------
+// =========================================
 
 function contextsMatch(
 
@@ -65,11 +76,13 @@ function contextsMatch(
     )
 }
 
-// -----------------------------------------
+// =========================================
 // Save changes controller
-// -----------------------------------------
+// =========================================
 
 export function useSaveChanges({
+
+    tabId,
 
     getCurrentContext,
 
@@ -95,18 +108,20 @@ export function useSaveChanges({
 
     const optionsRef =
         useRef({
+            tabId,
             getCurrentContext,
             onSuccess
         })
 
     optionsRef.current = {
+        tabId,
         getCurrentContext,
         onSuccess
     }
 
-    // -------------------------------------
+    // =====================================
     // Component lifecycle
-    // -------------------------------------
+    // =====================================
 
     useEffect(() => {
 
@@ -115,13 +130,18 @@ export function useSaveChanges({
         return () => {
 
             mountedRef.current = false
+
+            // Never release an active save lock
+            // merely because the component unmounts.
+            //
+            // The transaction may still be running.
         }
 
     }, [])
 
-    // -------------------------------------
+    // =====================================
     // Update state safely
-    // -------------------------------------
+    // =====================================
 
     function updateState(
         next: SaveChangesState
@@ -135,20 +155,37 @@ export function useSaveChanges({
         }
     }
 
-    // -------------------------------------
+    // =====================================
     // Open confirmation dialog
-    // -------------------------------------
+    // =====================================
 
     function openConfirmation(
         draft: SaveChangesDraft
     ): boolean {
 
-        if (savingRef.current) {
+        if (
+            savingRef.current ||
+            stateRef.current.requiresVerification
+        ) {
+            return false
+        }
+
+        const currentTabId =
+            optionsRef.current.tabId
+
+        if (
+            !currentTabId ||
+            isWorkspaceSaveBlocked(currentTabId)
+        ) {
             return false
         }
 
         const guard =
             useMutationGuardStore.getState()
+
+        // ---------------------------------
+        // Check unresolved transactions
+        // ---------------------------------
 
         if (
             guard.isBlocked(
@@ -173,9 +210,15 @@ export function useSaveChanges({
             return false
         }
 
+        // ---------------------------------
+        // Verify database context
+        // ---------------------------------
+
         if (
             !contextsMatch(
+
                 draft,
+
                 optionsRef.current.getCurrentContext()
             )
         ) {
@@ -194,6 +237,10 @@ export function useSaveChanges({
 
             return false
         }
+
+        // ---------------------------------
+        // Validate pending operations
+        // ---------------------------------
 
         if (
             draft.request.operations.length === 0
@@ -218,13 +265,30 @@ export function useSaveChanges({
         return true
     }
 
-    // -------------------------------------
+    // =====================================
     // Close confirmation dialog
-    // -------------------------------------
+    // =====================================
 
     function closeConfirmation(): void {
 
         if (savingRef.current) {
+            return
+        }
+
+        if (
+            stateRef.current.requiresVerification
+        ) {
+
+            // Hide the dialog without removing
+            // the unresolved transaction state.
+
+            updateState({
+
+                ...stateRef.current,
+
+                draft: null
+            })
+
             return
         }
 
@@ -233,13 +297,16 @@ export function useSaveChanges({
         })
     }
 
-    // -------------------------------------
+    // =====================================
     // Confirm database save
-    // -------------------------------------
+    // =====================================
 
     async function confirmSave(): Promise<void> {
 
-        if (savingRef.current) {
+        if (
+            savingRef.current ||
+            !mountedRef.current
+        ) {
             return
         }
 
@@ -249,8 +316,14 @@ export function useSaveChanges({
         const draft =
             currentState.draft
 
+        const currentTabId =
+            optionsRef.current.tabId
+
         if (
+
             !draft ||
+
+            !currentTabId ||
 
             currentState.requiresVerification ||
 
@@ -258,15 +331,20 @@ export function useSaveChanges({
                 currentState.status !== 'confirming' &&
                 currentState.status !== 'failed'
             )
+
         ) {
             return
         }
 
-        // Validate the original database session.
+        // ---------------------------------
+        // 1. Validate database context
+        // ---------------------------------
 
         if (
             !contextsMatch(
+
                 draft,
+
                 optionsRef.current.getCurrentContext()
             )
         ) {
@@ -287,7 +365,9 @@ export function useSaveChanges({
         const guard =
             useMutationGuardStore.getState()
 
-        // Check for unresolved transactions.
+        // ---------------------------------
+        // 2. Check unresolved transactions
+        // ---------------------------------
 
         if (
             guard.isBlocked(
@@ -310,13 +390,16 @@ export function useSaveChanges({
             return
         }
 
-        // Prevent concurrent mutation requests.
+        // ---------------------------------
+        // 3. Acquire workspace lock
+        // ---------------------------------
 
-        if (
-            !guard.acquire(
-                draft.connectionId
+        const workspaceLock =
+            acquireWorkspaceSaveLock(
+                currentTabId
             )
-        ) {
+
+        if (!workspaceLock) {
 
             updateState({
 
@@ -325,51 +408,156 @@ export function useSaveChanges({
                 status: 'failed',
 
                 error:
-                    'Another save operation is already running on this connection.'
+                    'This workspace tab is currently locked.'
             })
 
             return
         }
 
+        let connectionLockAcquired = false
+
+        let retainWorkspaceLock = false
+
+        // Prevent repeated confirmation.
+
         savingRef.current = true
-
-        updateState({
-
-            ...currentState,
-
-            status: 'saving',
-
-            error: null,
-
-            result: null
-        })
 
         try {
 
-            const result =
-                await mutationService.save(
+            // -----------------------------
+            // 4. Acquire connection lock
+            // -----------------------------
 
-                    draft.connectionId,
-
-                    draft.request,
-
-                    draft.connectedAt
+            connectionLockAcquired =
+                guard.acquire(
+                    draft.connectionId
                 )
 
-            // A successful response must confirm commit.
+            if (!connectionLockAcquired) {
 
-            if (result.committed !== true) {
+                updateState({
 
-                throw new MutationClientError({
+                    ...currentState,
 
-                    code: 'COMMIT_UNKNOWN',
+                    status: 'failed',
 
-                    message:
-                        'The database did not confirm the transaction commit.',
-
-                    requiresVerification: true
+                    error:
+                        'Another save operation is already running or this connection is blocked.'
                 })
+
+                return
             }
+
+            // -----------------------------
+            // 5. Enter saving state
+            // -----------------------------
+
+            updateState({
+
+                ...currentState,
+
+                status: 'saving',
+
+                error: null,
+
+                result: null
+            })
+
+            // -----------------------------
+            // 6. Execute mutation request
+            // -----------------------------
+
+            let result:
+                SaveChangesState['result']
+
+            try {
+
+                result =
+                    await mutationService.save(
+
+                        draft.connectionId,
+
+                        draft.request,
+
+                        draft.connectedAt
+                    )
+
+                if (result.committed !== true) {
+
+                    throw new MutationClientError({
+
+                        code: 'COMMIT_UNKNOWN',
+
+                        message:
+                            'The database did not confirm the transaction commit.',
+
+                        requiresVerification: true
+                    })
+                }
+
+            } catch (error) {
+
+                // -------------------------
+                // Handle transaction failure
+                // -------------------------
+
+                const knownError =
+                    error instanceof MutationClientError
+
+                const requiresVerification =
+                    knownError
+
+                        ? error.requiresVerification
+
+                        : true
+
+                const message =
+                    knownError
+
+                        ? error.message
+
+                        : 'The transaction outcome could not be confirmed.'
+
+                if (requiresVerification) {
+
+                    retainWorkspaceLock = true
+
+                    guard.block(
+
+                        draft.connectionId,
+
+                        message
+                    )
+
+                    retainWorkspaceVerificationLock(
+
+                        workspaceLock,
+
+                        message
+                    )
+                }
+
+                updateState({
+
+                    ...currentState,
+
+                    status: requiresVerification
+
+                        ? 'verification-required'
+
+                        : 'failed',
+
+                    error: message,
+
+                    requiresVerification
+                })
+
+                return
+            }
+
+            // -----------------------------
+            // 7. Record confirmed commit
+            // -----------------------------
 
             updateState({
 
@@ -380,62 +568,59 @@ export function useSaveChanges({
                 result
             })
 
-            // Only refresh the original table context.
-            // Never clear drafts belonging to a new context.
+            // From this point onward, the database
+            // transaction is already committed.
+            //
+            // UI failures must never be reported as
+            // failed database transactions.
 
-            if (
+            // -----------------------------
+            // 8. Verify original workspace
+            // -----------------------------
 
-                mountedRef.current &&
+            try {
 
-                contextsMatch(
-                    draft,
-                    optionsRef.current.getCurrentContext()
-                )
+                const contextIsCurrent =
 
-            ) {
+                    mountedRef.current &&
 
-                try {
+                    optionsRef.current.tabId ===
+                        currentTabId &&
 
-                    optionsRef.current.onSuccess(
-                        result
+                    contextsMatch(
+
+                        draft,
+
+                        optionsRef.current.getCurrentContext()
                     )
 
-                } catch {
+                if (!contextIsCurrent) {
 
-                    // The transaction has already committed.
-                    // A UI refresh failure must not be treated
-                    // as a failed database transaction.
-
-                    updateState({
-
-                        ...INITIAL_STATE,
-
-                        status: 'success',
-
-                        result,
-
-                        error:
-                            'Changes were committed, but the table could not be refreshed.'
-                    })
+                    throw new Error(
+                        'The original workspace context has changed.'
+                    )
                 }
-            }
 
-        } catch (error) {
+                // -------------------------
+                // 9. Clear committed drafts
+                // -------------------------
 
-            const knownError =
-                error instanceof MutationClientError
+                optionsRef.current.onSuccess(
+                    result
+                )
 
-            const requiresVerification =
-                knownError
-                    ? error.requiresVerification
-                    : true
+            } catch {
 
-            const message =
-                knownError
-                    ? error.message
-                    : 'The transaction outcome could not be confirmed.'
+                // The commit succeeded, but the
+                // original draft could not be safely
+                // cleared or refreshed.
+                //
+                // Block replay until reconciliation.
 
-            if (requiresVerification) {
+                const message =
+                    'Changes were committed, but the original workspace could not be reconciled. Verify the affected records before continuing.'
+
+                retainWorkspaceLock = true
 
                 guard.block(
 
@@ -443,40 +628,73 @@ export function useSaveChanges({
 
                     message
                 )
+
+                retainWorkspaceVerificationLock(
+
+                    workspaceLock,
+
+                    message
+                )
+
+                updateState({
+
+                    ...INITIAL_STATE,
+
+                    status: 'success',
+
+                    result,
+
+                    error: message,
+
+                    requiresVerification: true
+                })
             }
-
-            updateState({
-
-                ...currentState,
-
-                status: requiresVerification
-
-                    ? 'verification-required'
-
-                    : 'failed',
-
-                error: message,
-
-                requiresVerification
-            })
 
         } finally {
 
-            savingRef.current = false
+            // -----------------------------
+            // 10. Release connection lock
+            // -----------------------------
 
-            guard.release(
-                draft.connectionId
-            )
+            if (connectionLockAcquired) {
+
+                guard.release(
+                    draft.connectionId
+                )
+            }
+
+            // -----------------------------
+            // 11. Release workspace lock
+            // -----------------------------
+
+            if (!retainWorkspaceLock) {
+
+                releaseWorkspaceSaveLock(
+                    workspaceLock
+                )
+            }
+
+            savingRef.current = false
         }
     }
 
-    // -------------------------------------
+    // =====================================
     // Reset completed state
-    // -------------------------------------
+    // =====================================
 
     function reset(): void {
 
-        if (savingRef.current) {
+        if (
+
+            savingRef.current ||
+
+            stateRef.current.requiresVerification ||
+
+            isWorkspaceSaveBlocked(
+                optionsRef.current.tabId
+            )
+
+        ) {
             return
         }
 
@@ -485,9 +703,9 @@ export function useSaveChanges({
         })
     }
 
-    // -------------------------------------
+    // =====================================
     // Public controller
-    // -------------------------------------
+    // =====================================
 
     return {
 

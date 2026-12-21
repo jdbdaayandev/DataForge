@@ -41,10 +41,11 @@ export interface SaveChangesState {
 
 export interface UseSaveChangesOptions {
 
-    getCurrentContext: () =>
-        SaveChangesContext | null
+    tabId: string
 
-    onSuccess: (
-        result: MutationResult
-    ) => void
+    getCurrentContext:
+        () => SaveChangesContext | null
+
+    onSuccess:
+        (result: MutationResult) => void
 }

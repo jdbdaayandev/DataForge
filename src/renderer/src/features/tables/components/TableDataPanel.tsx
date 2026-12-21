@@ -1199,6 +1199,7 @@ export default function TableDataPanel({
                     ) : (
                         <DataGrid
                             key={requestKey}
+                            sqlTarget={tableReference ?? undefined}
                             columnLayoutKey={connectionId && tableReference
                                 ? JSON.stringify([connectionId, tableReference.databaseName,
                                     tableReference.schemaName ?? null, tableReference.tableName])

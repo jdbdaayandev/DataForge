@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Copy } from 'lucide-react'
 import type { DatabaseValue } from '@shared/types/database.types'
-import { cellText, serializeRecords, writeClipboard } from '../utils/clipboard.utils'
-import type { ClipboardFormat } from '../utils/clipboard.utils'
+import { cellText, serializeRecords, serializeSqlInserts, writeClipboard } from '../utils/clipboard.utils'
+import type { ClipboardFormat, SqlClipboardTarget } from '../utils/clipboard.utils'
 
 interface Props {
     names: string[]
@@ -10,11 +10,12 @@ interface Props {
     selectedRow: number | null
     selectedCell: { rowIndex: number; columnIndex: number } | null
     disabled?: boolean
+    sqlTarget?: SqlClipboardTarget
 }
 
-export default function DataGridClipboardBar({ names, rows, selectedRow, selectedCell, disabled }: Props): React.JSX.Element {
+export default function DataGridClipboardBar({ names, rows, selectedRow, selectedCell, disabled, sqlTarget }: Props): React.JSX.Element {
     const [scope, setScope] = useState('row')
-    const [format, setFormat] = useState<ClipboardFormat>('tsv')
+    const [format, setFormat] = useState<ClipboardFormat | 'sql'>('tsv')
     const [headers, setHeaders] = useState(true)
     const [busy, setBusy] = useState(false)
     const [status, setStatus] = useState('')
@@ -22,7 +23,7 @@ export default function DataGridClipboardBar({ names, rows, selectedRow, selecte
     const cell = selectedCell ? rows[selectedCell.rowIndex]?.[selectedCell.columnIndex] : undefined
     const unavailable = disabled || busy || names.length === 0 ||
         (scope === 'row' && !row) || (scope === 'cell' && cell === undefined) ||
-        (scope === 'page' && rows.length === 0)
+        (scope === 'page' && rows.length === 0) || (format === 'sql' && !sqlTarget && (scope === 'row' || scope === 'page'))
     async function copy(): Promise<void> {
         if (unavailable) return
         setBusy(true)
@@ -30,7 +31,8 @@ export default function DataGridClipboardBar({ names, rows, selectedRow, selecte
         try {
             const text = scope === 'cell' && cell !== undefined ? cellText(cell)
                 : scope === 'columns' ? serializeRecords(names, [], 'csv')
-                : serializeRecords(names, scope === 'row' && row ? [row] : rows, format, headers)
+                : format === 'sql' && sqlTarget ? serializeSqlInserts(sqlTarget, names, scope === 'row' && row ? [row] : rows)
+                : serializeRecords(names, scope === 'row' && row ? [row] : rows, format === 'sql' ? 'tsv' : format, headers)
             await writeClipboard(text)
             setStatus('Copied to clipboard')
         } catch (error) {
@@ -44,10 +46,10 @@ export default function DataGridClipboardBar({ names, rows, selectedRow, selecte
             <option value="cell">Selected cell</option><option value="row">Selected row</option>
             <option value="page">Current page</option><option value="columns">Column names</option>
         </select>
-        <select aria-label="Clipboard format" className={control} value={format} disabled={scope === 'cell' || scope === 'columns'} onChange={e => setFormat(e.target.value as ClipboardFormat)}>
-            <option value="tsv">TSV</option><option value="csv">CSV</option><option value="json">JSON</option>
+        <select aria-label="Clipboard format" className={control} value={format} disabled={scope === 'cell' || scope === 'columns'} onChange={e => setFormat(e.target.value as ClipboardFormat | 'sql')}>
+            <option value="tsv">TSV</option><option value="csv">CSV</option><option value="json">JSON</option>{sqlTarget && <option value="sql">SQL INSERT</option>}
         </select>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={headers} disabled={format === 'json' || scope === 'cell' || scope === 'columns'} onChange={e => setHeaders(e.target.checked)}/> Headers</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={headers} disabled={(format === 'json' || format === 'sql') || scope === 'cell' || scope === 'columns'} onChange={e => setHeaders(e.target.checked)}/> Headers</label>
         <button type="button" className="rounded bg-primary px-3 py-1 text-white disabled:opacity-40" disabled={unavailable} onClick={() => void copy()}>{busy ? 'Copying…' : 'Copy'}</button>
         <span role="status" className="text-muted">{status || 'Visible columns · Loaded values only'}</span>
     </div>

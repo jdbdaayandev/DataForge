@@ -70,10 +70,14 @@ import DataGridCellEditor
     from './DataGridCellEditor'
 
 import DataGridColumnBar from './DataGridColumnBar'
+import DataGridClipboardBar from './DataGridClipboardBar'
+import { cellText, serializeRecords, serializeSqlInserts, writeClipboard } from '../utils/clipboard.utils'
+import type { SqlClipboardTarget } from '../utils/clipboard.utils'
 import { resolveColumnLayout, useColumnLayoutStore } from '../stores/column-layout.store'
 import type { ColumnLayout } from '../stores/column-layout.store'
 
 type LayoutGridProps = DataGridProps & {
+    sqlTarget?: SqlClipboardTarget
     columnLayoutKey?: string
     columnLayoutDisabled?: boolean
     canChangeColumnLayout?: () => boolean
@@ -102,6 +106,7 @@ export default function DataGrid({
     onStartEdit,
     onCommitEdit,
     onCancelEdit,
+    sqlTarget,
     columnLayoutKey,
     columnLayoutDisabled = false,
     canChangeColumnLayout
@@ -137,7 +142,55 @@ export default function DataGrid({
             .map(name => originalIndexes.get(name)!)
         : columns.map((_, index) => index),
         [layoutEnabled, columnLayout, originalIndexes, columns])
+    const [clipboardCell, setClipboardCell] = useState<{ rowIndex: number; columnIndex: number } | null>(null)
+    const clipboardNames = useMemo(() => visibleIndexes.map(index => columns[index].name), [visibleIndexes, columns])
+    const clipboardRows = useMemo(() => rows.map(row => visibleIndexes.map(index => row[index])), [rows, visibleIndexes])
+    const clipboardColumn = clipboardCell ? visibleIndexes.indexOf(clipboardCell.columnIndex) : -1
+    const selectedClipboardCell = clipboardCell && clipboardCell.rowIndex === selectedRow && clipboardColumn >= 0
+        ? { rowIndex: clipboardCell.rowIndex, columnIndex: clipboardColumn } : null
     const layoutLocked = columnLayoutDisabled || editingCell !== null || Object.keys(changes).length > 0
+
+    const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; row: number; column: number } | null>(null)
+    const [copyStatus, setCopyStatus] = useState('')
+    useEffect(() => {
+        setCopyMenu(null)
+        setClipboardCell(null)
+    }, [rows, visibleIndexes, layoutLocked])
+    useEffect(() => {
+        if (!copyMenu) return
+        const close = (): void => setCopyMenu(null)
+        const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') close() }
+        window.addEventListener('pointerdown', close)
+        window.addEventListener('keydown', key)
+        window.addEventListener('scroll', close, true)
+        window.addEventListener('resize', close)
+        window.addEventListener('blur', close)
+        return () => {
+            window.removeEventListener('pointerdown', close)
+            window.removeEventListener('keydown', key)
+            window.removeEventListener('scroll', close, true)
+            window.removeEventListener('resize', close)
+            window.removeEventListener('blur', close)
+        }
+    }, [copyMenu])
+    async function copyFromMenu(kind: 'cell' | 'tsv' | 'csv' | 'json' | 'sql'): Promise<void> {
+        const menu = copyMenu
+        setCopyMenu(null)
+        if (!menu || layoutLocked || (canChangeColumnLayout && !canChangeColumnLayout())) return
+        const row = clipboardRows[menu.row]
+        const value = rows[menu.row]?.[menu.column]
+        if (!row || value === undefined) return
+        try {
+            const text = kind === 'cell' ? cellText(value)
+                : kind === 'sql' ? (sqlTarget ? serializeSqlInserts(sqlTarget, clipboardNames, [row]) : '')
+                : serializeRecords(clipboardNames, [row], kind, kind !== 'tsv')
+            if (kind === 'sql' && !sqlTarget) return
+            await writeClipboard(text)
+            setCopyStatus('Copied to clipboard')
+        } catch (error) {
+            setCopyStatus(error instanceof Error ? error.message : 'Copy failed')
+        }
+    }
 
     function updateLayout(next?: ColumnLayout): void {
         if (!columnLayoutKey || !layoutEnabled || layoutLocked || resizingColumn ||
@@ -409,6 +462,25 @@ export default function DataGrid({
                 />
             )}
 
+            <DataGridClipboardBar
+                sqlTarget={sqlTarget}
+                names={clipboardNames}
+                rows={clipboardRows}
+                selectedRow={selectedRow}
+                selectedCell={selectedClipboardCell}
+                disabled={layoutLocked}
+            />
+
+            {copyStatus && <div role="status" className="px-3 py-1 text-xs text-muted">{copyStatus}</div>}
+            {copyMenu && !layoutLocked && <div role="group" aria-label="Clipboard actions"
+                className="fixed z-50 w-52 rounded border border-border bg-surface p-1 shadow-xl"
+                style={{ left: copyMenu.x, top: copyMenu.y }} onPointerDown={event => event.stopPropagation()}>
+                {(['cell', 'tsv', 'csv', 'json', 'sql'] as const).filter(kind => kind !== 'sql' || sqlTarget).map(kind =>
+                    <button key={kind} type="button" className="block w-full rounded px-3 py-2 text-left text-xs hover:bg-secondary"
+                        onClick={() => void copyFromMenu(kind)}>
+                        {{ cell: 'Copy cell', tsv: 'Copy row', csv: 'Copy row as CSV', json: 'Copy row as JSON', sql: 'Copy row as SQL INSERT' }[kind]}
+                    </button>)}
+            </div>}
             {/* Column Management */}
 
             <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
@@ -816,6 +888,14 @@ export default function DataGrid({
                                                         key={cell.id}
 
                                                         role="gridcell"
+                                                        onClick={() => setClipboardCell({ rowIndex, columnIndex })}
+                                                        onContextMenu={event => {
+                                                            if (layoutLocked || (canChangeColumnLayout && !canChangeColumnLayout())) return
+                                                            event.preventDefault()
+                                                            onRowSelect?.(rowIndex)
+                                                            setClipboardCell({ rowIndex, columnIndex })
+                                                            setCopyMenu({ x: Math.max(0, Math.min(event.clientX, window.innerWidth - 220)), y: Math.max(0, Math.min(event.clientY, window.innerHeight - 200)), row: rowIndex, column: columnIndex })
+                                                        }}
 
                                                         aria-readonly={
                                                             !cellEditable
@@ -838,6 +918,7 @@ export default function DataGrid({
                                                         className={cn(
                                                             'relative shrink-0 overflow-hidden border-r border-border',
 
+                                                            clipboardCell?.rowIndex === rowIndex && clipboardCell.columnIndex === columnIndex && selectedRow === rowIndex && 'ring-1 ring-inset ring-primary',
                                                             cellEditable &&
                                                             'cursor-text',
 

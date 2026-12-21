@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ========================================
+   DESIGN TOKENS
+======================================== */
+
+@theme inline {
+    --color-background: var(--app-background);
+    --color-foreground: var(--app-foreground);
+
+    --color-surface: var(--app-surface);
+    --color-sidebar: var(--app-sidebar);
+    --color-muted: var(--app-muted);
+
+    --color-border: var(--app-border);
+    --color-secondary: var(--app-secondary);
+
+    --color-primary: var(--app-primary);
+    --color-primary-hover: var(--app-primary-hover);
+
+    --color-selection: var(--app-selection);
+    --color-selection-text: var(--app-selection-text);
+
+    --color-success: var(--app-success);
+    --color-danger: var(--app-danger);
+    --color-warning: var(--app-warning);
+
+    --font-sans: "Inter", "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+
+/* ========================================
+   LIGHT THEME
+======================================== */
+
+:root {
+    color-scheme: light;
+
+    --app-background: #ffffff;
+    --app-foreground: #0f172a;
+
+    --app-surface: #f8fafc;
+    --app-sidebar: #f8fafc;
+    --app-muted: #64748b;
+
+    --app-border: #e2e8f0;
+    --app-secondary: #f1f5f9;
+
+    --app-primary: #2563eb;
+    --app-primary-hover: #1d4ed8;
+
+    --app-selection: #dbeafe;
+    --app-selection-text: #1d4ed8;
+
+    --app-success: #16a34a;
+    --app-danger: #dc2626;
+    --app-warning: #d97706;
+}
+
+/* ========================================
+   DARK THEME
+======================================== */
+
+.dark {
+    color-scheme: dark;
+
+    --app-background: #0f172a;
+    --app-foreground: #f1f5f9;
+
+    --app-surface: #111827;
+    --app-sidebar: #111827;
+    --app-muted: #94a3b8;
+
+    --app-border: #334155;
+    --app-secondary: #1e293b;
+
+    --app-primary: #3b82f6;
+    --app-primary-hover: #2563eb;
+
+    --app-selection: #1e3a5f;
+    --app-selection-text: #93c5fd;
+
+    --app-success: #22c55e;
+    --app-danger: #ef4444;
+    --app-warning: #f59e0b;
+}
+
+/* ========================================
+   GLOBAL STYLES
+======================================== */
+
+* {
+    box-sizing: border-box;
+    border-color: var(--app-border);
+}
+
+html,
+body,
+#root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+body {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    background: var(--app-background);
+    color: var(--app-foreground);
+    -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+:focus-visible {
+    outline: 2px solid var(--app-primary);
+    outline-offset: 2px;
+}
+
+::selection {
+    background: var(--app-selection);
+    color: var(--app-selection-text);
+}
+
+/* ========================================
+   SCROLLBAR
+======================================== */
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--app-border);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--app-muted);
+}
+
+/* ========================================
+   ELECTRON WINDOW UTILITIES
+======================================== */
+
+.drag-region {
+    -webkit-app-region: drag;
+    user-select: none;
+}
+
+.no-drag {
+    -webkit-app-region: no-drag;
+}

@@ -1,0 +1,47 @@
+export const DATABASE_CHANNELS = {
+
+    PROFILES: {
+        LIST: 'database:profiles:list',
+        GET: 'database:profiles:get',
+        CREATE: 'database:profiles:create',
+        UPDATE: 'database:profiles:update',
+        DELETE: 'database:profiles:delete'
+    },
+
+    CREDENTIALS: {
+        STATUS: 'database:credentials:status'
+    },
+
+    CONNECTION: {
+        TEST: 'database:connection:test',
+        TEST_UNSAVED: 'database:connection:test-unsaved',
+        CONNECT: 'database:connection:connect',
+        DISCONNECT: 'database:connection:disconnect',
+        LIST: 'database:connection:list',
+        PING: 'database:connection:ping',
+        STATUS_CHANGED: 'database:connection:status-changed'
+    },
+
+    METADATA: {
+        VERSION: 'database:metadata:version',
+        DATABASES: 'database:metadata:databases',
+        SCHEMAS: 'database:metadata:schemas',
+        TABLES: 'database:metadata:tables',
+        STRUCTURE: 'database:metadata:structure'
+    },
+
+    DATA: {
+        TABLE: 'database:data:table'
+    },
+
+    QUERY: {
+        EXECUTE: 'database:query:execute'
+    },
+
+    TRANSACTION: {
+        BEGIN: 'database:transaction:begin',
+        COMMIT: 'database:transaction:commit',
+        ROLLBACK: 'database:transaction:rollback'
+    }
+
+} as const

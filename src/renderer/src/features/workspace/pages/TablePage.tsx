@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import {
+    useCallback,
+    useState
+} from 'react'
 
 import {
     Database,
@@ -15,6 +18,10 @@ import { cn } from '@/lib/utils'
 import type {
     TableTab
 } from '../types/tab.types'
+
+import {
+    useTabsStore
+} from '../stores/tabs.store'
 
 import TableDataPanel
     from '@/features/tables/components/TableDataPanel'
@@ -85,7 +92,48 @@ export default function TablePage({
     const [section, setSection] =
         useState<TableSection>('data')
 
+    const setDirty = useTabsStore(
+        state => state.setDirty
+    )
+
+    const dirty = useTabsStore(
+        state =>
+            state.tabs.find(
+                item => item.id === tab.id
+            )?.dirty ?? false
+    )
+
     const node = tab.node
+
+    const handleDirtyChange = useCallback(
+        (value: boolean): void => {
+            setDirty(
+                tab.id,
+                value
+            )
+        },
+        [
+            setDirty,
+            tab.id
+        ]
+    )
+
+    function changeSection(
+        target: TableSection
+    ): void {
+        if (target === section) {
+            return
+        }
+
+        if (
+            dirty &&
+            section === 'data'
+        ) {
+            return
+        }
+
+        setSection(target)
+    }
 
     function renderContent(): React.JSX.Element {
         switch (section) {
@@ -94,6 +142,7 @@ export default function TablePage({
                     <TableDataPanel
                         key={node.id}
                         node={node}
+                        onDirtyChange={handleDirtyChange}
                     />
                 )
 
@@ -141,7 +190,6 @@ export default function TablePage({
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-background">
-            {/* Table Header */}
 
             <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -152,9 +200,18 @@ export default function TablePage({
                 </div>
 
                 <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold">
-                        {node.name}
-                    </h2>
+                    <div className="flex items-center gap-2">
+                        <h2 className="truncate text-sm font-semibold">
+                            {node.name}
+                        </h2>
+
+                        {dirty && (
+                            <span
+                                title="Unsaved changes"
+                                className="size-2 shrink-0 rounded-full bg-warning"
+                            />
+                        )}
+                    </div>
 
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
                         <Database size={11}/>
@@ -163,12 +220,22 @@ export default function TablePage({
                     </div>
                 </div>
 
-                <span className="ml-auto rounded border border-border bg-surface px-2 py-1 text-[10px] font-medium uppercase text-muted">
+                {dirty && (
+                    <span className="ml-auto text-xs font-medium text-warning">
+                        Unsaved changes
+                    </span>
+                )}
+
+                <span
+                    className={cn(
+                        'rounded border border-border bg-surface px-2 py-1 text-[10px] font-medium uppercase text-muted',
+
+                        !dirty && 'ml-auto'
+                    )}
+                >
                     {node.type}
                 </span>
             </div>
-
-            {/* Section Navigation */}
 
             <div
                 role="tablist"
@@ -181,21 +248,35 @@ export default function TablePage({
                     const active =
                         section === item.id
 
+                    const disabled =
+                        dirty &&
+                        section === 'data' &&
+                        item.id !== 'data'
+
                     return (
                         <button
                             key={item.id}
                             type="button"
                             role="tab"
                             aria-selected={active}
+                            disabled={disabled}
+                            title={
+                                disabled
+                                    ? 'Discard pending changes before switching sections'
+                                    : item.label
+                            }
                             onClick={() =>
-                                setSection(item.id)
+                                changeSection(item.id)
                             }
                             className={cn(
                                 'flex shrink-0 items-center gap-2 border-b-2 px-4 text-xs font-medium transition-colors',
 
                                 active
                                     ? 'border-primary bg-background text-primary'
-                                    : 'border-transparent text-muted hover:bg-secondary hover:text-foreground'
+                                    : 'border-transparent text-muted hover:bg-secondary hover:text-foreground',
+
+                                disabled &&
+                                'cursor-not-allowed opacity-40'
                             )}
                         >
                             <Icon size={14}/>
@@ -205,8 +286,6 @@ export default function TablePage({
                     )
                 })}
             </div>
-
-            {/* Workspace Content */}
 
             <div
                 role="tabpanel"

@@ -14,10 +14,14 @@ import type {
 } from '@tanstack/react-table'
 
 import {
+    defaultRangeExtractor,
     useVirtualizer
 } from '@tanstack/react-virtual'
 
-import { Table2 } from 'lucide-react'
+import {
+    KeyRound,
+    Table2
+} from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 
@@ -37,16 +41,36 @@ import {
     getColumnWidth
 } from '../utils/data-grid.utils'
 
+import {
+    getCellKey
+} from '../utils/data-edit.utils'
+
 import DataGridCell from './DataGridCell'
+
+import DataGridCellEditor
+    from './DataGridCellEditor'
 
 export default function DataGrid({
     columns,
     rows,
+
     density = 'comfortable',
     showRowNumbers = true,
     rowOffset = 0,
+
     selectedRow = null,
-    onRowSelect
+    onRowSelect,
+
+    editable = false,
+    columnMetadata = [],
+
+    changes = {},
+    editingCell = null,
+
+    canEditCell,
+    onStartEdit,
+    onCommitEdit,
+    onCancelEdit
 }: DataGridProps): React.JSX.Element {
     const containerRef =
         useRef<HTMLDivElement>(null)
@@ -54,24 +78,26 @@ export default function DataGrid({
     const rowHeight =
         GRID_ROW_HEIGHTS[density]
 
+    const metadataMap = useMemo(
+        () => new Map(
+            columnMetadata.map(
+                column => [column.name, column]
+            )
+        ),
+        [columnMetadata]
+    )
+
     const columnDefinitions = useMemo<
         ColumnDef<DataGridRow, DatabaseValue>[]
     >(() => {
-        return columns.map((column, index) => ({
-            id: `column-${index}`,
-
-            accessorFn: row => row[index],
-
-            header: column.name,
-
-            size: getColumnWidth(column),
-
-            cell: context => (
-                <DataGridCell
-                    value={context.getValue()}
-                />
-            )
-        }))
+        return columns.map(
+            (column, index) => ({
+                id: `column-${index}`,
+                accessorFn: row => row[index],
+                header: column.name,
+                size: getColumnWidth(column)
+            })
+        )
     }, [columns])
 
     const table = useReactTable({
@@ -94,7 +120,25 @@ export default function DataGrid({
 
         overscan: 10,
 
-        scrollMargin: GRID_HEADER_HEIGHT
+        scrollMargin: GRID_HEADER_HEIGHT,
+
+        rangeExtractor: range => {
+            const indexes =
+                defaultRangeExtractor(range)
+
+            if (
+                editingCell &&
+                editingCell.rowIndex < tableRows.length
+            ) {
+                indexes.push(
+                    editingCell.rowIndex
+                )
+            }
+
+            return Array.from(
+                new Set(indexes)
+            ).sort((a, b) => a - b)
+        }
     })
 
     const virtualRows =
@@ -108,6 +152,15 @@ export default function DataGrid({
                 : 0
         )
 
+    const modifiedRows = useMemo(
+        () => new Set(
+            Object.values(changes).map(
+                change => change.rowIndex
+            )
+        ),
+        [changes]
+    )
+
     return (
         <div
             ref={containerRef}
@@ -120,6 +173,7 @@ export default function DataGrid({
                     columns.length +
                     (showRowNumbers ? 1 : 0)
                 }
+                aria-readonly={!editable}
                 style={{
                     width: totalWidth,
                     minWidth: '100%'
@@ -155,28 +209,48 @@ export default function DataGrid({
                                 )}
 
                                 {headerGroup.headers.map(
-                                    (header, index) => (
-                                        <div
-                                            key={header.id}
-                                            role="columnheader"
-                                            title={
-                                                `${columns[index]?.name ?? ''} — ${columns[index]?.dataType ?? ''}`
-                                            }
-                                            style={{
-                                                width: header.getSize()
-                                            }}
-                                            className="flex shrink-0 items-center overflow-hidden border-r border-border px-2.5 text-xs font-semibold"
-                                        >
-                                            <span className="truncate">
-                                                {header.isPlaceholder
-                                                    ? null
-                                                    : flexRender(
-                                                        header.column.columnDef.header,
-                                                        header.getContext()
-                                                    )}
-                                            </span>
-                                        </div>
-                                    )
+                                    (header, index) => {
+                                        const column =
+                                            columns[index]
+
+                                        const metadata =
+                                            metadataMap.get(
+                                                column.name
+                                            )
+
+                                        return (
+                                            <div
+                                                key={header.id}
+                                                role="columnheader"
+                                                title={
+                                                    `${column.name} — ${
+                                                        metadata?.columnType ??
+                                                        column.dataType
+                                                    }`
+                                                }
+                                                style={{
+                                                    width: header.getSize()
+                                                }}
+                                                className="flex shrink-0 items-center gap-1.5 overflow-hidden border-r border-border px-2.5 text-xs font-semibold"
+                                            >
+                                                {metadata?.primaryKey && (
+                                                    <KeyRound
+                                                        size={12}
+                                                        className="shrink-0 text-warning"
+                                                    />
+                                                )}
+
+                                                <span className="truncate">
+                                                    {header.isPlaceholder
+                                                        ? null
+                                                        : flexRender(
+                                                            header.column.columnDef.header,
+                                                            header.getContext()
+                                                        )}
+                                                </span>
+                                            </div>
+                                        )
+                                    }
                                 )}
                             </div>
                         )
@@ -198,8 +272,6 @@ export default function DataGrid({
                         </p>
                     </div>
                 ) : (
-                    /* Virtualized Rows */
-
                     <div
                         role="rowgroup"
                         className="relative"
@@ -212,21 +284,23 @@ export default function DataGrid({
                             const row =
                                 tableRows[virtualRow.index]
 
+                            const rowIndex =
+                                virtualRow.index
+
                             const selected =
-                                selectedRow === virtualRow.index
+                                selectedRow === rowIndex
+
+                            const modified =
+                                modifiedRows.has(rowIndex)
 
                             return (
                                 <div
                                     key={row.id}
                                     role="row"
-                                    aria-rowindex={
-                                        virtualRow.index + 2
-                                    }
+                                    aria-rowindex={rowIndex + 2}
                                     aria-selected={selected}
                                     onClick={() =>
-                                        onRowSelect?.(
-                                            virtualRow.index
-                                        )
+                                        onRowSelect?.(rowIndex)
                                     }
                                     style={{
                                         height: rowHeight,
@@ -238,11 +312,11 @@ export default function DataGrid({
                                             }px)`
                                     }}
                                     className={cn(
-                                        'absolute left-0 top-0 flex w-full cursor-default border-b border-border',
+                                        'absolute left-0 top-0 flex w-full border-b border-border',
 
                                         selected
                                             ? 'bg-selection text-selection-text'
-                                            : virtualRow.index % 2 === 0
+                                            : rowIndex % 2 === 0
                                                 ? 'bg-background hover:bg-secondary'
                                                 : 'bg-surface hover:bg-secondary'
                                     )}
@@ -254,38 +328,116 @@ export default function DataGrid({
                                                 width: ROW_NUMBER_WIDTH
                                             }}
                                             className={cn(
-                                                'sticky left-0 z-10 flex shrink-0 items-center justify-end border-r border-border px-2.5 text-xs tabular-nums',
+                                                'sticky left-0 z-10 flex shrink-0 items-center justify-end gap-1 border-r border-border px-2 text-xs tabular-nums',
 
                                                 selected
                                                     ? 'bg-selection text-selection-text'
                                                     : 'bg-surface text-muted'
                                             )}
                                         >
+                                            {modified && (
+                                                <span
+                                                    title="Modified row"
+                                                    className="size-1.5 shrink-0 rounded-full bg-warning"
+                                                />
+                                            )}
+
                                             {
                                                 rowOffset +
-                                                virtualRow.index +
+                                                rowIndex +
                                                 1
                                             }
                                         </div>
                                     )}
 
                                     {row.getVisibleCells().map(
-                                        cell => (
-                                            <div
-                                                key={cell.id}
-                                                role="gridcell"
-                                                style={{
-                                                    width:
-                                                        cell.column.getSize()
-                                                }}
-                                                className="shrink-0 overflow-hidden border-r border-border"
-                                            >
-                                                {flexRender(
-                                                    cell.column.columnDef.cell,
-                                                    cell.getContext()
-                                                )}
-                                            </div>
-                                        )
+                                        (cell, columnIndex) => {
+                                            const key =
+                                                getCellKey(
+                                                    rowIndex,
+                                                    columnIndex
+                                                )
+
+                                            const change =
+                                                changes[key]
+
+                                            const value =
+                                                change
+                                                    ? change.newValue
+                                                    : cell.getValue() as DatabaseValue
+
+                                            const column =
+                                                columns[columnIndex]
+
+                                            const metadata =
+                                                metadataMap.get(
+                                                    column.name
+                                                )
+
+                                            const cellEditable =
+                                                editable &&
+                                                canEditCell?.(
+                                                    rowIndex,
+                                                    columnIndex
+                                                ) === true
+
+                                            const isEditing =
+                                                cellEditable &&
+                                                editingCell?.rowIndex === rowIndex &&
+                                                editingCell.columnIndex === columnIndex
+
+                                            return (
+                                                <div
+                                                    key={cell.id}
+                                                    role="gridcell"
+                                                    aria-readonly={!cellEditable}
+                                                    style={{
+                                                        width:
+                                                            cell.column.getSize()
+                                                    }}
+                                                    onDoubleClick={() => {
+                                                        if (cellEditable) {
+                                                            onStartEdit?.(
+                                                                rowIndex,
+                                                                columnIndex
+                                                            )
+                                                        }
+                                                    }}
+                                                    className={cn(
+                                                        'relative shrink-0 overflow-hidden border-r border-border',
+
+                                                        cellEditable &&
+                                                        'cursor-text',
+
+                                                        change &&
+                                                        'bg-warning/15'
+                                                    )}
+                                                >
+                                                    {isEditing &&
+                                                    metadata &&
+                                                    onCommitEdit &&
+                                                    onCancelEdit ? (
+                                                        <DataGridCellEditor
+                                                            value={value}
+                                                            column={metadata}
+                                                            onCommit={onCommitEdit}
+                                                            onCancel={onCancelEdit}
+                                                        />
+                                                    ) : (
+                                                        <DataGridCell
+                                                            value={value}
+                                                        />
+                                                    )}
+
+                                                    {change && !isEditing && (
+                                                        <span
+                                                            title="Unsaved change"
+                                                            className="absolute right-0 top-0 size-2 bg-warning"
+                                                        />
+                                                    )}
+                                                </div>
+                                            )
+                                        }
                                     )}
                                 </div>
                             )

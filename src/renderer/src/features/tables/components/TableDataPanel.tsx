@@ -46,6 +46,12 @@ import {
     useRecordMutations
 } from '@/features/data-grid/hooks/useRecordMutations'
 
+import { useSaveChanges } from '@/features/data-grid/hooks/useSaveChanges'
+import { useMutationGuardStore } from '@/features/data-grid/stores/mutation-guard.store'
+import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
+import { buildMutationRequest } from '@/features/data-grid/utils/mutation-payload.utils'
+import SaveChangesDialog from '@/features/data-grid/components/SaveChangesDialog'
+
 import {
     useTableStructure
 } from '../hooks/useTableStructure'
@@ -103,6 +109,9 @@ interface WritableMetadata {
     error: string | null
 }
 
+// Keep writes disabled until backend safety verification is complete.
+const MUTATION_WRITES_ENABLED: boolean = false
+
 const EMPTY_METADATA: ColumnInfo[] = []
 
 const EMPTY_INSPECTED: InspectedColumn[] = []
@@ -134,6 +143,8 @@ export default function TableDataPanel({
         error,
         isConnected,
         isPending,
+        loadedConnectedAt,
+        isSnapshotCurrent,
 
         page,
         pageSize,
@@ -484,7 +495,40 @@ export default function TableDataPanel({
         edits.staleDraft ||
         mutations.staleDraft
 
+    const blockedReason = useMutationGuardStore(state =>
+        connectionId ? state.blockedConnections[connectionId] : undefined
+    )
+    const connectionSaving = useMutationGuardStore(state =>
+        connectionId ? state.activeConnections.includes(connectionId) : false
+    )
+    const [saveError, setSaveError] = useState<string | null>(null)
+
+    const save = useSaveChanges({
+        getCurrentContext: () => {
+            if (!connectionId || loadedConnectedAt === null ||
+                !isSnapshotCurrent || staleDraft || !metadataReady) return null
+            const store = useConnectionSessionStore.getState()
+            const session = store.sessions[connectionId]
+            if (session?.status !== 'connected' ||
+                session.connectedAt !== loadedConnectedAt ||
+                store.pendingIds.includes(connectionId)) return null
+            return { connectionId, connectedAt: loadedConnectedAt, requestKey }
+        },
+        onSuccess: () => {
+            edits.discardChanges()
+            mutations.discardMutations()
+            setSelection(null)
+            setSaveError(null)
+            refresh()
+        }
+    })
+
+    const requiresVerification = Boolean(blockedReason || save.requiresVerification)
+    const interactionLocked = save.isOpen || save.isSaving || connectionSaving
+    const mutationLocked = interactionLocked || requiresVerification
+
     const editable =
+        !mutationLocked &&
         editEnabled &&
         edits.hasPrimaryKey &&
         !staleDraft &&
@@ -498,9 +542,13 @@ export default function TableDataPanel({
         edits.editingCell !== null ||
         mutations.insertDialogOpen
 
-    const dirty =
-        hasChanges ||
-        isEditing
+    const canSave = Boolean(
+        MUTATION_WRITES_ENABLED && connectionId && tableReference && result &&
+        loadedConnectedAt !== null && isSnapshotCurrent && metadataReady &&
+        hasChanges && !isEditing && !staleDraft && !mutationLocked
+    )
+
+    const dirty = hasChanges || isEditing || interactionLocked
 
     useEffect(() => {
         onDirtyChange?.(dirty)
@@ -616,6 +664,29 @@ export default function TableDataPanel({
             'No writable update columns.'
     }
 
+    function handleSave(): void {
+        if (!canSave || !connectionId || !tableReference || !result ||
+            loadedConnectedAt === null) return
+        setSaveError(null)
+        try {
+            const request = buildMutationRequest({
+                table: tableReference,
+                result,
+                changes: edits.changes,
+                inserted: mutations.inserted,
+                deleted: mutations.deleted
+            })
+            save.openConfirmation({
+                connectionId,
+                connectedAt: loadedConnectedAt,
+                requestKey,
+                request
+            })
+        } catch (error) {
+            setSaveError(error instanceof Error ? error.message : 'Unable to prepare changes.')
+        }
+    }
+
     function handleRefresh(): void {
         if (navigationLocked) {
             return
@@ -636,6 +707,8 @@ export default function TableDataPanel({
     }
 
     function handleDiscard(): void {
+        if (interactionLocked) return
+        setSaveError(null)
         if (
             hasChanges &&
             !window.confirm(
@@ -651,6 +724,7 @@ export default function TableDataPanel({
     }
 
     function handleInsert(): void {
+        if (mutationLocked) return
         if (
             isEditing ||
             staleDraft ||
@@ -663,6 +737,7 @@ export default function TableDataPanel({
     }
 
     function handleDelete(): void {
+        if (mutationLocked) return
         if (
             selectedRow === null ||
             !canDeleteSelected ||
@@ -768,12 +843,23 @@ export default function TableDataPanel({
                     readOnlyReason
                 }
 
+                isSaving={save.isSaving || connectionSaving}
+                canSave={canSave}
+                requiresVerification={requiresVerification}
+                saveBlockedReason={blockedReason ?? (!MUTATION_WRITES_ENABLED && hasChanges
+                    ? 'Saving is disabled pending transaction safety verification.' : null)}
+                onSave={handleSave}
                 onRefresh={handleRefresh}
                 onDiscard={handleDiscard}
                 onInsert={handleInsert}
                 onDelete={handleDelete}
             />
 
+            {(saveError || (save.status === 'success' && save.error)) && (
+                <div role="alert" className="border-b border-border p-2 text-xs text-danger">
+                    {saveError ?? save.error}
+                </div>
+            )}
             {/* Pending Changes Notice */}
 
             {hasChanges ? (
@@ -782,7 +868,7 @@ export default function TableDataPanel({
 
                     {staleDraft
                         ? 'The original data context changed. Discard pending changes before continuing.'
-                        : 'Pending changes are stored locally. Database saving is not enabled yet.'}
+                        : 'Pending changes are stored locally until committed.'}
                 </div>
             ) : (
                 isConnected &&
@@ -957,7 +1043,7 @@ export default function TableDataPanel({
                             }
 
                             onCommitEdit={
-                                edits.commitEdit
+                                value => { if (!mutationLocked) edits.commitEdit(value) }
                             }
 
                             onCancelEdit={
@@ -983,11 +1069,11 @@ export default function TableDataPanel({
                 rowOffset={rowOffset}
 
                 onRemoveInserted={
-                    mutations.removeInsertedRecord
+                    id => { if (!mutationLocked) mutations.removeInsertedRecord(id) }
                 }
 
                 onRestoreDeleted={
-                    mutations.restoreRecordById
+                    id => { if (!mutationLocked) mutations.restoreRecordById(id) }
                 }
             />
 
@@ -1063,6 +1149,7 @@ export default function TableDataPanel({
 
                     onSubmit={record => {
                         if (
+                            !mutationLocked &&
                             !staleDraft &&
                             canInsertRecords
                         ) {
@@ -1075,6 +1162,20 @@ export default function TableDataPanel({
                     onClose={
                         mutations.closeInsertDialog
                     }
+                />
+            )}
+            {save.isOpen && save.request && (
+                <SaveChangesDialog
+                    request={save.request}
+                    isSaving={save.isSaving}
+                    error={save.error}
+                    requiresVerification={requiresVerification}
+                    onConfirm={() => {
+                        if (MUTATION_WRITES_ENABLED && !requiresVerification) {
+                            void save.confirmSave()
+                        }
+                    }}
+                    onClose={save.closeConfirmation}
                 />
             )}
         </section>

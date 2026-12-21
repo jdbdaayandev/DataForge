@@ -146,14 +146,22 @@ export async function loadMutationMetadata(
                     TABLE_TYPE,
                     ENGINE
                 FROM information_schema.TABLES
-                WHERE TABLE_SCHEMA = ?
-                  AND TABLE_NAME = ?
+                WHERE CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY)
+                  AND CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY)
             `,
             [
                 table.databaseName,
                 table.tableName
             ]
         )
+
+    // Fail closed if the exact table identity cannot be established.
+    if (tables.length !== 1) {
+        throw new MutationError(
+            'UNSUPPORTED_TABLE',
+            'The exact table identity could not be verified.'
+        )
+    }
 
     const tableInfo = tables[0]
 
@@ -188,8 +196,8 @@ export async function loadMutationMetadata(
                     EXTRA,
                     PRIVILEGES
                 FROM information_schema.COLUMNS
-                WHERE TABLE_SCHEMA = ?
-                  AND TABLE_NAME = ?
+                WHERE CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY)
+                  AND CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY)
                 ORDER BY ORDINAL_POSITION
             `,
             [
@@ -209,6 +217,22 @@ export async function loadMutationMetadata(
         new Map<string, MutationColumnMetadata>()
 
     for (const row of columnRows) {
+        if (
+            typeof row.COLUMN_NAME !== 'string' ||
+            !row.COLUMN_NAME ||
+            columns.has(row.COLUMN_NAME) ||
+            typeof row.DATA_TYPE !== 'string' ||
+            !row.DATA_TYPE ||
+            typeof row.COLUMN_TYPE !== 'string' ||
+            !row.COLUMN_TYPE ||
+            !['YES', 'NO'].includes(row.IS_NULLABLE)
+        ) {
+            throw new MutationError(
+                'UNSUPPORTED_TABLE',
+                'Table column metadata is inconsistent.'
+            )
+        }
+
         const extra = row.EXTRA ?? ''
 
         columns.set(row.COLUMN_NAME, {
@@ -249,8 +273,8 @@ export async function loadMutationMetadata(
             `
                 SELECT COLUMN_NAME
                 FROM information_schema.KEY_COLUMN_USAGE
-                WHERE TABLE_SCHEMA = ?
-                  AND TABLE_NAME = ?
+                WHERE CAST(TABLE_SCHEMA AS BINARY) = CAST(? AS BINARY)
+                  AND CAST(TABLE_NAME AS BINARY) = CAST(? AS BINARY)
                   AND CONSTRAINT_NAME = 'PRIMARY'
                 ORDER BY ORDINAL_POSITION
             `,
@@ -260,15 +284,26 @@ export async function loadMutationMetadata(
             ]
         )
 
+    const primaryKeys = primaryKeyRows.map(
+        row => row.COLUMN_NAME
+    )
+
+    if (
+        new Set(primaryKeys).size !== primaryKeys.length ||
+        primaryKeys.some(name => !columns.has(name))
+    ) {
+        throw new MutationError(
+            'UNSUPPORTED_TABLE',
+            'Primary key metadata is inconsistent.'
+        )
+    }
+
     return {
         engine: tableInfo.ENGINE,
 
         columns,
 
-        primaryKeys:
-            primaryKeyRows.map(
-                row => row.COLUMN_NAME
-            )
+        primaryKeys
     }
 }
 

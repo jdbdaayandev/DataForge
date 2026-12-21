@@ -20,33 +20,60 @@ import {
     usePreferencesStore
 } from '@/features/preferences/stores/preferences.store'
 
-import { databaseService } from '@/services/database.service'
+import {
+    databaseService
+} from '@/services/database.service'
 
 import {
     normalizePageSize
 } from '../utils/data-grid.utils'
 
+// =========================================
+// Types
+// =========================================
+
 interface TableDataState {
+
     requestKey: string
+
     result: TableDataResult | null
+
+    loadedConnectedAt: number | null
+
     isLoading: boolean
+
     error: string | null
 }
 
 interface PaginationState {
+
     contextKey: string
+
     page: number
+
     pageSize: number
 }
+
+// =========================================
+// Table data hook
+// =========================================
 
 export function useTableData(
     node: ExplorerNode,
     enabled = true
 ) {
+
     const connectionId = node.connectionId
+
     const databaseName = node.databaseName
+
     const schemaName = node.schemaName
+
     const tableName = node.tableName ?? node.name
+
+    // -------------------------------------
+    // Connection session
+    // -------------------------------------
 
     const session = useConnectionSessionStore(
         state => connectionId
@@ -60,6 +87,24 @@ export function useTableData(
             : false
     )
 
+    const isConnected =
+        session?.status === 'connected'
+
+    const connectedAt =
+        session?.connectedAt
+
+    const hasValidSession =
+
+        typeof connectedAt === 'number' &&
+
+        Number.isSafeInteger(connectedAt) &&
+
+        connectedAt > 0
+
+    // -------------------------------------
+    // Preferences
+    // -------------------------------------
+
     const preferredPageSize = usePreferencesStore(
         state => state.preferences.dataGrid.pageSize
     )
@@ -68,10 +113,9 @@ export function useTableData(
         preferredPageSize
     )
 
-    const isConnected =
-        session?.status === 'connected'
-
-    const connectedAt = session?.connectedAt
+    // -------------------------------------
+    // Context identity
+    // -------------------------------------
 
     const contextKey = JSON.stringify([
         connectionId,
@@ -82,6 +126,10 @@ export function useTableData(
         defaultPageSize
     ])
 
+    // -------------------------------------
+    // Pagination
+    // -------------------------------------
+
     const [pagination, setPagination] =
         useState<PaginationState>({
             contextKey,
@@ -91,31 +139,59 @@ export function useTableData(
 
     const currentPagination =
         pagination.contextKey === contextKey
+
             ? pagination
+
             : {
                 contextKey,
                 page: 1,
                 pageSize: defaultPageSize
             }
 
-    const { page, pageSize } = currentPagination
+    const { page, pageSize } =
+        currentPagination
 
-    const [revision, setRevision] = useState(0)
+    const [revision, setRevision] =
+        useState(0)
 
-    const [state, setState] = useState<TableDataState>({
-        requestKey: '',
-        result: null,
-        isLoading: false,
-        error: null
-    })
+    // -------------------------------------
+    // Table data state
+    // -------------------------------------
+
+    const [state, setState] =
+        useState<TableDataState>({
+
+            requestKey: '',
+
+            result: null,
+
+            loadedConnectedAt: null,
+
+            isLoading: false,
+
+            error: null
+        })
+
+    // -------------------------------------
+    // Loading eligibility
+    // -------------------------------------
 
     const canLoad = Boolean(
+
         enabled &&
+
         connectionId &&
+
         databaseName &&
+
         tableName &&
+
         isConnected &&
+
+        hasValidSession &&
+
         !isPending &&
+
         (
             node.type === 'table' ||
             node.type === 'view'
@@ -129,11 +205,17 @@ export function useTableData(
         revision
     ])
 
+    // -------------------------------------
+    // Retrieve table records
+    // -------------------------------------
+
     useEffect(() => {
+
         if (
             !canLoad ||
             !connectionId ||
-            !databaseName
+            !databaseName ||
+            typeof connectedAt !== 'number'
         ) {
             return
         }
@@ -142,6 +224,11 @@ export function useTableData(
 
         const id = connectionId
 
+        // Capture the session before loading.
+
+        const expectedConnectedAt =
+            connectedAt
+
         const table = {
             databaseName,
             schemaName,
@@ -149,14 +236,45 @@ export function useTableData(
         }
 
         setState({
+
             requestKey,
+
             result: null,
+
+            loadedConnectedAt: null,
+
             isLoading: true,
+
             error: null
         })
 
+        // ---------------------------------
+        // Verify current session
+        // ---------------------------------
+
+        function isSessionCurrent(): boolean {
+
+            const store =
+                useConnectionSessionStore.getState()
+
+            const currentSession =
+                store.sessions[id]
+
+            return (
+
+                currentSession?.status === 'connected' &&
+
+                currentSession.connectedAt ===
+                    expectedConnectedAt &&
+
+                !store.pendingIds.includes(id)
+            )
+        }
+
         async function loadData(): Promise<void> {
+
             try {
+
                 const result =
                     await databaseService.data.table(
                         id,
@@ -171,23 +289,62 @@ export function useTableData(
                     return
                 }
 
+                // Reject results belonging to an
+                // outdated database session.
+
+                if (!isSessionCurrent()) {
+
+                    setState({
+
+                        requestKey,
+
+                        result: null,
+
+                        loadedConnectedAt: null,
+
+                        isLoading: false,
+
+                        error:
+                            'The database session changed while loading records. Refresh the table.'
+                    })
+
+                    return
+                }
+
                 setState({
+
                     requestKey,
+
                     result,
+
+                    loadedConnectedAt:
+                        expectedConnectedAt,
+
                     isLoading: false,
+
                     error: null
                 })
+
             } catch (error) {
+
                 if (cancelled) {
                     return
                 }
 
                 setState({
+
                     requestKey,
+
                     result: null,
+
+                    loadedConnectedAt: null,
+
                     isLoading: false,
+
                     error: error instanceof Error
+
                         ? error.message
+
                         : 'Unable to retrieve table records.'
                 })
             }
@@ -196,59 +353,127 @@ export function useTableData(
         void loadData()
 
         return () => {
+
             cancelled = true
         }
+
     }, [
         canLoad,
         connectionId,
         databaseName,
         schemaName,
         tableName,
+        connectedAt,
         page,
         pageSize,
         requestKey
     ])
 
+    // -------------------------------------
+    // Current request state
+    // -------------------------------------
+
     const isCurrent =
+
         canLoad &&
+
         state.requestKey === requestKey
 
     const result = isCurrent
+
         ? state.result
+
         : null
 
     const isLoading =
+
         canLoad &&
+
         (
             !isCurrent ||
             state.isLoading
         )
 
     const error = isCurrent
+
         ? state.error
+
         : null
 
-    const canGoPrevious =
-        canLoad &&
+    // -------------------------------------
+    // Loaded session identity
+    // -------------------------------------
+
+    const loadedConnectedAt =
+
+        isCurrent && result
+
+            ? state.loadedConnectedAt
+
+            : null
+
+    const isSnapshotCurrent =
+
+        result !== null &&
+
         !isLoading &&
+
+        isConnected &&
+
+        !isPending &&
+
+        loadedConnectedAt !== null &&
+
+        loadedConnectedAt === connectedAt
+
+    // -------------------------------------
+    // Pagination availability
+    // -------------------------------------
+
+    const canGoPrevious =
+
+        canLoad &&
+
+        !isLoading &&
+
         page > 1
 
     const canGoNext =
+
         canLoad &&
+
         !isLoading &&
+
         result?.hasNextPage === true
 
+    // -------------------------------------
+    // Refresh
+    // -------------------------------------
+
     const refresh = useCallback(() => {
+
         setRevision(previous => previous + 1)
+
     }, [])
 
+    // -------------------------------------
+    // Go to page
+    // -------------------------------------
+
     const goToPage = useCallback(
+
         (targetPage: number): void => {
+
             if (
+
                 !canLoad ||
+
                 isLoading ||
+
                 !Number.isSafeInteger(targetPage) ||
+
                 targetPage < 1
+
             ) {
                 return
             }
@@ -261,11 +486,15 @@ export function useTableData(
             }
 
             setPagination({
+
                 contextKey,
+
                 page: targetPage,
+
                 pageSize
             })
         },
+
         [
             canLoad,
             isLoading,
@@ -274,44 +503,78 @@ export function useTableData(
         ]
     )
 
+    // -------------------------------------
+    // First page
+    // -------------------------------------
+
     const firstPage = useCallback(() => {
+
         if (canGoPrevious) {
+
             goToPage(1)
         }
-    }, [canGoPrevious, goToPage])
+
+    }, [
+        canGoPrevious,
+        goToPage
+    ])
+
+    // -------------------------------------
+    // Previous page
+    // -------------------------------------
 
     const previousPage = useCallback(() => {
+
         if (canGoPrevious) {
+
             goToPage(page - 1)
         }
+
     }, [
         canGoPrevious,
         goToPage,
         page
     ])
 
+    // -------------------------------------
+    // Next page
+    // -------------------------------------
+
     const nextPage = useCallback(() => {
+
         if (canGoNext) {
+
             goToPage(page + 1)
         }
+
     }, [
         canGoNext,
         goToPage,
         page
     ])
 
+    // -------------------------------------
+    // Change page size
+    // -------------------------------------
+
     const changePageSize = useCallback(
+
         (size: number): void => {
+
             if (!canLoad || isLoading) {
                 return
             }
 
             setPagination({
+
                 contextKey,
+
                 page: 1,
+
                 pageSize: normalizePageSize(size)
             })
         },
+
         [
             canLoad,
             isLoading,
@@ -319,26 +582,54 @@ export function useTableData(
         ]
     )
 
+    // -------------------------------------
+    // Public API
+    // -------------------------------------
+
     return {
+
         result,
+
         isLoading,
+
         error,
+
         isConnected,
+
         isPending,
 
+        // Session information
+
+        connectedAt,
+
+        loadedConnectedAt,
+
+        isSnapshotCurrent,
+
+        // Pagination
+
         page,
+
         pageSize,
 
         canGoPrevious,
+
         canGoNext,
 
         requestKey,
 
+        // Actions
+
         refresh,
+
         goToPage,
+
         firstPage,
+
         previousPage,
+
         nextPage,
+
         changePageSize
     }
 }

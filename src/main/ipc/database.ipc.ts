@@ -15,6 +15,14 @@ import type {
     IPCResult
 } from '../../shared/types/database-api.types'
 
+import type {
+    MutationResponse
+} from '../../shared/types/mutation-api.types'
+
+import {
+    handleMutationSave
+} from '../database/mutations/mutation-ipc.service'
+
 import {
     connectionManager,
     connectionProfileService,
@@ -65,6 +73,7 @@ function validateSender(
         !window ||
         window.isDestroyed() ||
         !trustedWindows.has(window) ||
+        !event.senderFrame ||
         event.senderFrame !== event.sender.mainFrame
     ) {
 
@@ -114,6 +123,52 @@ function handle<T>(
                     error: normalized.toJSON()
                 }
             }
+        }
+    )
+}
+
+// -----------------------------------------
+// Secure mutation IPC handler
+// -----------------------------------------
+
+function registerMutationHandler(): void {
+
+    ipcMain.handle(
+
+        CHANNELS.DATA.SAVE,
+
+        async (
+            event,
+            connectionId: unknown,
+            request: unknown,
+            expectedConnectedAt: unknown
+        ): Promise<MutationResponse> => {
+
+            try {
+
+                validateSender(event)
+
+            } catch {
+
+                return {
+                    success: false,
+
+                    error: {
+                        code: 'PERMISSION_DENIED',
+
+                        message:
+                            'Unauthorized database mutation request.',
+
+                        requiresVerification: false
+                    }
+                }
+            }
+
+            return handleMutationSave(
+                connectionId,
+                request,
+                expectedConnectedAt
+            )
         }
     )
 }
@@ -278,6 +333,12 @@ export function registerDatabaseIPC(): void {
             validatePagination(pagination)
         )
     )
+
+    // -------------------------------------
+    // Record mutations
+    // -------------------------------------
+
+    registerMutationHandler()
 
     // -------------------------------------
     // SQL queries

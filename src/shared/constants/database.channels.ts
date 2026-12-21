@@ -1,5 +1,4 @@
 export const DATABASE_CHANNELS = {
-
     PROFILES: {
         LIST: 'database:profiles:list',
         GET: 'database:profiles:get',
@@ -31,7 +30,8 @@ export const DATABASE_CHANNELS = {
     },
 
     DATA: {
-        TABLE: 'database:data:table'
+        TABLE: 'database:data:table',
+        SAVE: 'database:data:save'
     },
 
     QUERY: {
@@ -43,5 +43,4 @@ export const DATABASE_CHANNELS = {
         COMMIT: 'database:transaction:commit',
         ROLLBACK: 'database:transaction:rollback'
     }
-
 } as const

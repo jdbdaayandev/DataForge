@@ -1,21 +1,25 @@
 import type {
-    DatabaseEngine,
     ConnectionConfig,
     ConnectionTestResult,
-    DriverCapabilities,
+    DatabaseEngine,
     DatabaseInfo,
     SchemaInfo,
     TableInfo,
     TableReference,
     TableStructure,
+    TableDataResult,
+    PaginationOptions,
     QueryOptions,
     QueryResult,
-    PaginationOptions,
-    TableDataResult
+    DriverCapabilities
 } from '../../../shared/types/database.types'
 
-export interface DatabaseDriver {
+import type {
+    MutationRequest,
+    MutationResult
+} from '../../../shared/types/mutation.types'
 
+export interface DatabaseDriver {
     readonly engine: DatabaseEngine
 
     readonly capabilities: DriverCapabilities
@@ -60,6 +64,10 @@ export interface DatabaseDriver {
         sql: string,
         options?: QueryOptions
     ): Promise<QueryResult>
+
+    saveMutations(
+        request: MutationRequest
+    ): Promise<MutationResult>
 
     beginTransaction(): Promise<void>
 

@@ -13,84 +13,112 @@ import type {
     DatabaseSessionInfo
 } from '../shared/types/database-api.types'
 
+import type {
+    MutationResponse
+} from '../shared/types/mutation-api.types'
+
 export const databaseAPI: DatabaseAPI = {
+
+    // =====================================
+    // Connection profiles
+    // =====================================
 
     profiles: {
 
-        list: () => ipcRenderer.invoke(
-            CHANNELS.PROFILES.LIST
-        ),
+        list: () =>
+            ipcRenderer.invoke(
+                CHANNELS.PROFILES.LIST
+            ),
 
-        get: id => ipcRenderer.invoke(
-            CHANNELS.PROFILES.GET,
-            id
-        ),
+        get: id =>
+            ipcRenderer.invoke(
+                CHANNELS.PROFILES.GET,
+                id
+            ),
 
-        create: input => ipcRenderer.invoke(
-            CHANNELS.PROFILES.CREATE,
-            input
-        ),
+        create: input =>
+            ipcRenderer.invoke(
+                CHANNELS.PROFILES.CREATE,
+                input
+            ),
 
-        update: (id, input) => ipcRenderer.invoke(
-            CHANNELS.PROFILES.UPDATE,
-            id,
-            input
-        ),
+        update: (id, input) =>
+            ipcRenderer.invoke(
+                CHANNELS.PROFILES.UPDATE,
+                id,
+                input
+            ),
 
-        delete: id => ipcRenderer.invoke(
-            CHANNELS.PROFILES.DELETE,
-            id
-        )
+        delete: id =>
+            ipcRenderer.invoke(
+                CHANNELS.PROFILES.DELETE,
+                id
+            )
     },
+
+    // =====================================
+    // Credential storage
+    // =====================================
 
     credentials: {
 
-        status: () => ipcRenderer.invoke(
-            CHANNELS.CREDENTIALS.STATUS
-        )
+        status: () =>
+            ipcRenderer.invoke(
+                CHANNELS.CREDENTIALS.STATUS
+            )
     },
+
+    // =====================================
+    // Connection lifecycle
+    // =====================================
 
     connection: {
 
-        test: (id, credentials) => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.TEST,
-            id,
-            credentials
-        ),
+        test: (id, credentials) =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.TEST,
+                id,
+                credentials
+            ),
 
-        testUnsaved: input => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.TEST_UNSAVED,
-            input
-        ),
+        testUnsaved: input =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.TEST_UNSAVED,
+                input
+            ),
 
-        connect: (id, credentials) => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.CONNECT,
-            id,
-            credentials
-        ),
+        connect: (id, credentials) =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.CONNECT,
+                id,
+                credentials
+            ),
 
-        disconnect: id => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.DISCONNECT,
-            id
-        ),
+        disconnect: id =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.DISCONNECT,
+                id
+            ),
 
-        list: () => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.LIST
-        ),
+        list: () =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.LIST
+            ),
 
-        ping: id => ipcRenderer.invoke(
-            CHANNELS.CONNECTION.PING,
-            id
-        ),
+        ping: id =>
+            ipcRenderer.invoke(
+                CHANNELS.CONNECTION.PING,
+                id
+            ),
 
         onStatusChanged: callback => {
 
             const listener = (
                 _event: IpcRendererEvent,
-                connection: DatabaseSessionInfo
+                session: DatabaseSessionInfo
             ): void => {
 
-                callback(connection)
+                callback(session)
             }
 
             ipcRenderer.on(
@@ -108,73 +136,115 @@ export const databaseAPI: DatabaseAPI = {
         }
     },
 
+    // =====================================
+    // Database metadata
+    // =====================================
+
     metadata: {
 
-        version: id => ipcRenderer.invoke(
-            CHANNELS.METADATA.VERSION,
-            id
-        ),
+        version: id =>
+            ipcRenderer.invoke(
+                CHANNELS.METADATA.VERSION,
+                id
+            ),
 
-        databases: id => ipcRenderer.invoke(
-            CHANNELS.METADATA.DATABASES,
-            id
-        ),
+        databases: id =>
+            ipcRenderer.invoke(
+                CHANNELS.METADATA.DATABASES,
+                id
+            ),
 
-        schemas: (id, database) => ipcRenderer.invoke(
-            CHANNELS.METADATA.SCHEMAS,
+        schemas: (id, databaseName) =>
+            ipcRenderer.invoke(
+                CHANNELS.METADATA.SCHEMAS,
+                id,
+                databaseName
+            ),
+
+        tables: (
             id,
-            database
-        ),
+            databaseName,
+            schemaName
+        ) =>
+            ipcRenderer.invoke(
+                CHANNELS.METADATA.TABLES,
+                id,
+                databaseName,
+                schemaName
+            ),
 
-        tables: (id, database, schema) => ipcRenderer.invoke(
-            CHANNELS.METADATA.TABLES,
-            id,
-            database,
-            schema
-        ),
-
-        structure: (id, table) => ipcRenderer.invoke(
-            CHANNELS.METADATA.STRUCTURE,
-            id,
-            table
-        )
+        structure: (id, table) =>
+            ipcRenderer.invoke(
+                CHANNELS.METADATA.STRUCTURE,
+                id,
+                table
+            )
     },
+
+    // =====================================
+    // Table data and record mutations
+    // =====================================
 
     data: {
 
-        table: (id, table, pagination) => ipcRenderer.invoke(
-            CHANNELS.DATA.TABLE,
+        table: (id, table, pagination) =>
+            ipcRenderer.invoke(
+                CHANNELS.DATA.TABLE,
+                id,
+                table,
+                pagination
+            ),
+
+        save: (
             id,
-            table,
-            pagination
-        )
+            request,
+            expectedConnectedAt
+        ): Promise<MutationResponse> =>
+            ipcRenderer.invoke(
+                CHANNELS.DATA.SAVE,
+                id,
+                request,
+                expectedConnectedAt
+            )
     },
+
+    // =====================================
+    // SQL execution
+    // =====================================
 
     query: {
 
-        execute: (id, sql, options) => ipcRenderer.invoke(
-            CHANNELS.QUERY.EXECUTE,
-            id,
-            sql,
-            options
-        )
+        execute: (id, sql, options) =>
+            ipcRenderer.invoke(
+                CHANNELS.QUERY.EXECUTE,
+                id,
+                sql,
+                options
+            )
     },
+
+    // =====================================
+    // Manual transactions
+    // =====================================
 
     transaction: {
 
-        begin: id => ipcRenderer.invoke(
-            CHANNELS.TRANSACTION.BEGIN,
-            id
-        ),
+        begin: id =>
+            ipcRenderer.invoke(
+                CHANNELS.TRANSACTION.BEGIN,
+                id
+            ),
 
-        commit: id => ipcRenderer.invoke(
-            CHANNELS.TRANSACTION.COMMIT,
-            id
-        ),
+        commit: id =>
+            ipcRenderer.invoke(
+                CHANNELS.TRANSACTION.COMMIT,
+                id
+            ),
 
-        rollback: id => ipcRenderer.invoke(
-            CHANNELS.TRANSACTION.ROLLBACK,
-            id
-        )
+        rollback: id =>
+            ipcRenderer.invoke(
+                CHANNELS.TRANSACTION.ROLLBACK,
+                id
+            )
     }
 }

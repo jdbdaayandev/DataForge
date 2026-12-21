@@ -1,17 +1,17 @@
 import type {
-    ConnectionProfile,
     ConnectionInfo,
+    ConnectionProfile,
     ConnectionTestResult,
-    DatabaseErrorInfo,
     DatabaseInfo,
     SchemaInfo,
     TableInfo,
     TableReference,
     TableStructure,
-    PaginationOptions,
     TableDataResult,
+    PaginationOptions,
     QueryOptions,
-    QueryResult
+    QueryResult,
+    DatabaseErrorInfo
 } from './database.types'
 
 import type {
@@ -20,6 +20,14 @@ import type {
     ConnectionCredentials,
     CredentialStorageStatus
 } from './connection-profile.types'
+
+import type {
+    MutationAPI
+} from './mutation-api.types'
+
+// =========================================
+// IPC RESPONSE
+// =========================================
 
 export type IPCResult<T> =
     | {
@@ -31,7 +39,12 @@ export type IPCResult<T> =
         error: DatabaseErrorInfo
     }
 
-export interface DatabaseSessionInfo extends ConnectionInfo {
+// =========================================
+// DATABASE SESSION
+// =========================================
+
+export interface DatabaseSessionInfo
+    extends ConnectionInfo {
 
     name: string
 
@@ -42,29 +55,51 @@ export interface DatabaseSessionInfo extends ConnectionInfo {
     lastError?: DatabaseErrorInfo
 }
 
+// =========================================
+// DATABASE API
+// =========================================
+
 export interface DatabaseAPI {
+
+    // -----------------------------------------
+    // Connection profiles
+    // -----------------------------------------
 
     profiles: {
 
-        list(): Promise<IPCResult<ConnectionProfile[]>>
+        list(): Promise<
+            IPCResult<ConnectionProfile[]>
+        >
 
         get(
-            id: string
-        ): Promise<IPCResult<ConnectionProfile>>
+            connectionId: string
+        ): Promise<
+            IPCResult<ConnectionProfile>
+        >
 
         create(
             input: CreateConnectionInput
-        ): Promise<IPCResult<ConnectionProfile>>
+        ): Promise<
+            IPCResult<ConnectionProfile>
+        >
 
         update(
-            id: string,
+            connectionId: string,
             input: UpdateConnectionInput
-        ): Promise<IPCResult<ConnectionProfile>>
+        ): Promise<
+            IPCResult<ConnectionProfile>
+        >
 
         delete(
-            id: string
-        ): Promise<IPCResult<boolean>>
+            connectionId: string
+        ): Promise<
+            IPCResult<boolean>
+        >
     }
+
+    // -----------------------------------------
+    // Credential storage
+    // -----------------------------------------
 
     credentials: {
 
@@ -73,67 +108,99 @@ export interface DatabaseAPI {
         >
     }
 
+    // -----------------------------------------
+    // Connection sessions
+    // -----------------------------------------
+
     connection: {
 
         test(
-            id: string,
+            connectionId: string,
             credentials?: ConnectionCredentials
-        ): Promise<IPCResult<ConnectionTestResult>>
+        ): Promise<
+            IPCResult<ConnectionTestResult>
+        >
 
         testUnsaved(
             input: CreateConnectionInput
-        ): Promise<IPCResult<ConnectionTestResult>>
+        ): Promise<
+            IPCResult<ConnectionTestResult>
+        >
 
         connect(
-            id: string,
+            connectionId: string,
             credentials?: ConnectionCredentials
-        ): Promise<IPCResult<DatabaseSessionInfo>>
+        ): Promise<
+            IPCResult<DatabaseSessionInfo>
+        >
 
         disconnect(
-            id: string
-        ): Promise<IPCResult<void>>
+            connectionId: string
+        ): Promise<
+            IPCResult<void>
+        >
 
         list(): Promise<
             IPCResult<DatabaseSessionInfo[]>
         >
 
         ping(
-            id: string
-        ): Promise<IPCResult<boolean>>
+            connectionId: string
+        ): Promise<
+            IPCResult<boolean>
+        >
 
         onStatusChanged(
             callback: (
-                connection: DatabaseSessionInfo
+                session: DatabaseSessionInfo
             ) => void
         ): () => void
     }
+
+    // -----------------------------------------
+    // Database metadata
+    // -----------------------------------------
 
     metadata: {
 
         version(
             connectionId: string
-        ): Promise<IPCResult<string>>
+        ): Promise<
+            IPCResult<string>
+        >
 
         databases(
             connectionId: string
-        ): Promise<IPCResult<DatabaseInfo[]>>
+        ): Promise<
+            IPCResult<DatabaseInfo[]>
+        >
 
         schemas(
             connectionId: string,
             databaseName: string
-        ): Promise<IPCResult<SchemaInfo[]>>
+        ): Promise<
+            IPCResult<SchemaInfo[]>
+        >
 
         tables(
             connectionId: string,
             databaseName: string,
             schemaName?: string
-        ): Promise<IPCResult<TableInfo[]>>
+        ): Promise<
+            IPCResult<TableInfo[]>
+        >
 
         structure(
             connectionId: string,
             table: TableReference
-        ): Promise<IPCResult<TableStructure>>
+        ): Promise<
+            IPCResult<TableStructure>
+        >
     }
+
+    // -----------------------------------------
+    // Table data and mutations
+    // -----------------------------------------
 
     data: {
 
@@ -141,8 +208,15 @@ export interface DatabaseAPI {
             connectionId: string,
             table: TableReference,
             pagination: PaginationOptions
-        ): Promise<IPCResult<TableDataResult>>
-    }
+        ): Promise<
+            IPCResult<TableDataResult>
+        >
+
+    } & MutationAPI
+
+    // -----------------------------------------
+    // SQL execution
+    // -----------------------------------------
 
     query: {
 
@@ -150,21 +224,33 @@ export interface DatabaseAPI {
             connectionId: string,
             sql: string,
             options?: QueryOptions
-        ): Promise<IPCResult<QueryResult>>
+        ): Promise<
+            IPCResult<QueryResult>
+        >
     }
+
+    // -----------------------------------------
+    // Manual transactions
+    // -----------------------------------------
 
     transaction: {
 
         begin(
             connectionId: string
-        ): Promise<IPCResult<void>>
+        ): Promise<
+            IPCResult<void>
+        >
 
         commit(
             connectionId: string
-        ): Promise<IPCResult<void>>
+        ): Promise<
+            IPCResult<void>
+        >
 
         rollback(
             connectionId: string
-        ): Promise<IPCResult<void>>
+        ): Promise<
+            IPCResult<void>
+        >
     }
 }

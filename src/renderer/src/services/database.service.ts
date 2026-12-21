@@ -16,6 +16,10 @@ import type {
     DatabaseSessionInfo
 } from '@shared/types/database-api.types'
 
+import {
+    mutationService
+} from './mutation.service'
+
 export class DatabaseClientError extends Error {
 
     readonly code: DatabaseErrorInfo['code']
@@ -179,7 +183,9 @@ export const databaseService = {
             pagination: PaginationOptions
         ) => unwrap(
             getAPI().data.table(id, table, pagination)
-        )
+        ),
+
+        save: mutationService.save
     },
 
     query: {

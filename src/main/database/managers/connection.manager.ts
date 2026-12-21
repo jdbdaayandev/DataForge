@@ -13,6 +13,13 @@ import type {
 } from '../../../shared/types/database.types'
 
 import type {
+    MutationRequest,
+    MutationResult
+} from '../../../shared/types/mutation.types'
+
+import { MutationError } from '../mutations/mutation.error'
+
+import type {
     DatabaseDriver
 } from '../drivers/database.driver'
 
@@ -69,6 +76,8 @@ export class ConnectionManager {
     private checkingHealth = false
 
     private shuttingDown = false
+
+    private lastConnectedAt = 0
 
     constructor(
         options: Partial<ConnectionManagerOptions> = {}
@@ -385,7 +394,12 @@ export class ConnectionManager {
                 connection.serverVersion =
                     serverVersion
 
-                connection.connectedAt = now
+                this.lastConnectedAt = Math.max(
+                    now,
+                    this.lastConnectedAt + 1
+                )
+
+                connection.connectedAt = this.lastConnectedAt
 
                 connection.lastActivityAt = now
 
@@ -657,7 +671,9 @@ export class ConnectionManager {
                         this.emitStatus(connection)
                     }
 
-                    throw normalized
+                    throw error instanceof MutationError
+                        ? error
+                        : normalized
                 }
             }
         )
@@ -759,6 +775,39 @@ export class ConnectionManager {
                 sql,
                 options
             )
+        )
+    }
+
+    // -----------------------------------------
+    // Record mutations
+    // -----------------------------------------
+
+    async saveMutations(
+        connectionId: string,
+        request: MutationRequest,
+        expectedConnectedAt: number
+    ): Promise<MutationResult> {
+
+        return this.withDriver(
+            connectionId,
+            async driver => {
+
+                const connection =
+                    this.requireConnection(connectionId)
+
+                if (
+                    !Number.isSafeInteger(expectedConnectedAt) ||
+                    expectedConnectedAt <= 0 ||
+                    connection.connectedAt !== expectedConnectedAt
+                ) {
+                    throw new MutationError(
+                        'RECORD_CONFLICT',
+                        'The database session has changed. Refresh the table before saving.'
+                    )
+                }
+
+                return driver.saveMutations(request)
+            }
         )
     }
 

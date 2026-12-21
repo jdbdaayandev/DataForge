@@ -77,6 +77,19 @@ import {
     optionalString
 } from './mysql.utils'
 
+import type {
+    MutationRequest,
+    MutationResult
+} from '@shared/types/mutation.types'
+
+import {
+    executeDedicatedMutation
+} from '../../mutations/mutation.connection'
+
+import {
+    MutationError
+} from '../../mutations/mutation.error'
+
 export class MySQLDriver implements DatabaseDriver {
 
     readonly engine: MySQLEngine
@@ -93,6 +106,8 @@ export class MySQLDriver implements DatabaseDriver {
     }
 
     private connection: Connection | null = null
+
+    private activeConfig: ConnectionConfig | null = null
 
     private queryTimeout = DEFAULT_QUERY_TIMEOUT
 
@@ -146,6 +161,7 @@ export class MySQLDriver implements DatabaseDriver {
         const connection = this.connection
 
         this.connection = null
+        this.activeConfig = null
 
         if (connection) {
 
@@ -192,6 +208,7 @@ export class MySQLDriver implements DatabaseDriver {
         const connection = this.connection
 
         this.connection = null
+        this.activeConfig = null
 
         if (!connection) return
 
@@ -235,6 +252,11 @@ export class MySQLDriver implements DatabaseDriver {
                     )
 
                 this.connection = connection
+
+                this.activeConfig = {
+                    ...config,
+                    ssl: { ...config.ssl }
+                }
 
                 this.queryTimeout =
                     config.queryTimeout
@@ -1168,6 +1190,31 @@ export class MySQLDriver implements DatabaseDriver {
 
                 hasNextPage
             }
+        })
+    }
+
+    // =========================================
+    // RECORD MUTATIONS
+    // =========================================
+
+    async saveMutations(
+        request: MutationRequest
+    ): Promise<MutationResult> {
+        return this.enqueue(async () => {
+            this.requireConnection()
+
+            const config = this.activeConfig
+
+            if (!config) {
+                throw new MutationError(
+                    'TRANSACTION_FAILED',
+                    'The authenticated connection configuration is unavailable. Reconnect before saving.'
+                )
+            }
+
+            // Do not route mutation errors through handleError():
+            // the dedicated connection is independent of this.connection.
+            return executeDedicatedMutation(config, request)
         })
     }
 

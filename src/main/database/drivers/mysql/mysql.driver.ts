@@ -1201,7 +1201,48 @@ export class MySQLDriver implements DatabaseDriver {
         request: MutationRequest
     ): Promise<MutationResult> {
         return this.enqueue(async () => {
-            this.requireConnection()
+            const connection = this.requireConnection()
+
+            // DO 0 returns an OK packet with the server's session status.
+            // Run inside the driver queue to prevent intervening SQL.
+            let status: number
+
+            try {
+                const [result] = await connection.query<ResultSetHeader>({
+                    sql: 'DO 0',
+                    timeout: this.queryTimeout * 1000
+                })
+
+                status = result.serverStatus
+            } catch (error) {
+                this.handleError(error)
+                throw new MutationError(
+                    'TRANSACTION_FAILED',
+                    'The primary session transaction state could not be verified.'
+                )
+            }
+
+            const SERVER_STATUS_IN_TRANS = 0x0001
+            const SERVER_STATUS_AUTOCOMMIT = 0x0002
+            const SERVER_STATUS_IN_TRANS_READONLY = 0x2000
+
+            if (!Number.isInteger(status) || status < 0 || status > 0xffff) {
+                throw new MutationError(
+                    'TRANSACTION_FAILED',
+                    'The primary session returned an unknown transaction state.'
+                )
+            }
+
+            if (
+                (status & SERVER_STATUS_IN_TRANS) !== 0 ||
+                (status & SERVER_STATUS_IN_TRANS_READONLY) !== 0 ||
+                (status & SERVER_STATUS_AUTOCOMMIT) === 0
+            ) {
+                throw new MutationError(
+                    'TRANSACTION_FAILED',
+                    'Finish the manual transaction and enable autocommit before saving grid changes.'
+                )
+            }
 
             const config = this.activeConfig
 

@@ -32,6 +32,9 @@ import TableForeignKeysPanel
 import TablePropertiesPanel
     from '@/features/tables/components/TablePropertiesPanel'
 
+import TableDefinitionPanel
+    from '@/features/tables/components/TableDefinitionPanel'
+
 type TableSection =
     | 'data'
     | 'structure'
@@ -96,68 +99,6 @@ export default function TablePage({
 
     const node = tab.node
 
-    function renderPlaceholder(): React.JSX.Element {
-
-        const current = sections.find(
-            item => item.id === section
-        )
-
-        const Icon =
-            current?.icon ?? Table2
-
-        const messages: Record<
-            TableSection,
-            string
-        > = {
-
-            data:
-                'Actual record browsing will be available in Phase 4.',
-
-            structure:
-                'Table structure',
-
-            indexes:
-                'Table indexes',
-
-            foreignKeys:
-                'Foreign key relationships',
-
-            properties:
-                'Table properties',
-
-            sql:
-                'SQL definition will be implemented in Phase 3.6.'
-        }
-
-        return (
-
-            <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
-
-                <div className="flex size-16 items-center justify-center rounded-xl bg-secondary">
-
-                    <Icon
-                        size={30}
-                        className="text-muted"
-                    />
-
-                </div>
-
-                <h3 className="text-sm font-semibold">
-
-                    {current?.label}
-
-                </h3>
-
-                <p className="max-w-sm text-center text-xs text-muted">
-
-                    {messages[section]}
-
-                </p>
-
-            </div>
-        )
-    }
-
     function renderContent(): React.JSX.Element {
 
         switch (section) {
@@ -170,7 +111,6 @@ export default function TablePage({
                         key={node.id}
                         node={node}
                     />
-
                 )
 
             case 'indexes':
@@ -181,7 +121,6 @@ export default function TablePage({
                         key={node.id}
                         node={node}
                     />
-
                 )
 
             case 'foreignKeys':
@@ -192,7 +131,6 @@ export default function TablePage({
                         key={node.id}
                         node={node}
                     />
-
                 )
 
             case 'properties':
@@ -203,12 +141,47 @@ export default function TablePage({
                         key={node.id}
                         node={node}
                     />
-
                 )
 
-            default:
+            case 'sql':
 
-                return renderPlaceholder()
+                return (
+
+                    <TableDefinitionPanel
+                        key={node.id}
+                        node={node}
+                    />
+                )
+
+            case 'data':
+
+                return (
+
+                    <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+
+                        <div className="flex size-16 items-center justify-center rounded-xl bg-secondary">
+
+                            <Table2
+                                size={30}
+                                className="text-muted"
+                            />
+
+                        </div>
+
+                        <h3 className="text-sm font-semibold">
+
+                            Table data
+
+                        </h3>
+
+                        <p className="max-w-sm text-center text-xs text-muted">
+
+                            Actual record browsing will be available in Phase 4.
+
+                        </p>
+
+                    </div>
+                )
         }
     }
 
@@ -216,7 +189,7 @@ export default function TablePage({
 
         <div className="flex h-full min-h-0 flex-col bg-background">
 
-            {/* Table Header */}
+            {/* Header */}
 
             <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
 
@@ -255,7 +228,7 @@ export default function TablePage({
 
             </div>
 
-            {/* Section Navigation */}
+            {/* Navigation */}
 
             <div
                 role="tablist"
@@ -277,17 +250,15 @@ export default function TablePage({
                             type="button"
                             role="tab"
                             aria-selected={active}
-                            onClick={() =>
+                            onClick={() => {
                                 setSection(item.id)
-                            }
+                            }}
                             className={cn(
 
                                 'flex shrink-0 items-center gap-2 border-b-2 px-4 text-xs font-medium transition-colors',
 
                                 active
-
                                     ? 'border-primary bg-background text-primary'
-
                                     : 'border-transparent text-muted hover:bg-secondary hover:text-foreground'
                             )}
                         >
@@ -297,7 +268,6 @@ export default function TablePage({
                             {item.label}
 
                         </button>
-
                     )
                 })}
 
@@ -315,9 +285,7 @@ export default function TablePage({
                         title="Refresh records"
                         className="rounded p-2 opacity-40"
                     >
-
                         <RefreshCw size={14}/>
-
                     </button>
 
                     <button
@@ -326,9 +294,7 @@ export default function TablePage({
                         title="Add record"
                         className="rounded p-2 text-success opacity-40"
                     >
-
                         <Plus size={15}/>
-
                     </button>
 
                     <button
@@ -337,9 +303,7 @@ export default function TablePage({
                         title="Delete record"
                         className="rounded p-2 text-danger opacity-40"
                     >
-
                         <Trash2 size={14}/>
-
                     </button>
 
                     <button
@@ -348,9 +312,7 @@ export default function TablePage({
                         title="Save changes"
                         className="rounded p-2 opacity-40"
                     >
-
                         <Save size={14}/>
-
                     </button>
 
                 </div>

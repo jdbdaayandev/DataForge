@@ -23,6 +23,10 @@ import {
     useTabsStore
 } from '../stores/tabs.store'
 
+import {
+    DataGridProvider
+} from '@/features/data-grid/contexts/DataGridContext'
+
 import TableDataPanel
     from '@/features/tables/components/TableDataPanel'
 
@@ -105,6 +109,14 @@ export default function TablePage({
 
     const node = tab.node
 
+    const gridId = JSON.stringify([
+        node.connectionId,
+        node.databaseName,
+        node.schemaName ?? '',
+        node.tableName ?? node.name,
+        node.type
+    ])
+
     const handleDirtyChange = useCallback(
         (value: boolean): void => {
             setDirty(
@@ -139,11 +151,18 @@ export default function TablePage({
         switch (section) {
             case 'data':
                 return (
-                    <TableDataPanel
+                    <DataGridProvider
                         key={node.id}
-                        node={node}
-                        onDirtyChange={handleDirtyChange}
-                    />
+                        gridId={gridId}
+                    >
+                        <TableDataPanel
+                            node={node}
+
+                            onDirtyChange={
+                                handleDirtyChange
+                            }
+                        />
+                    </DataGridProvider>
                 )
 
             case 'structure':
@@ -191,7 +210,10 @@ export default function TablePage({
     return (
         <div className="flex h-full min-h-0 flex-col bg-background">
 
+            {/* Table Header */}
+
             <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
+
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
                     <Table2
                         size={20}
@@ -208,6 +230,7 @@ export default function TablePage({
                         {dirty && (
                             <span
                                 title="Unsaved changes"
+
                                 className="size-2 shrink-0 rounded-full bg-warning"
                             />
                         )}
@@ -237,9 +260,13 @@ export default function TablePage({
                 </span>
             </div>
 
+            {/* Section Navigation */}
+
             <div
                 role="tablist"
+
                 aria-label="Table sections"
+
                 className="flex h-10 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface px-2"
             >
                 {sections.map(item => {
@@ -256,18 +283,25 @@ export default function TablePage({
                     return (
                         <button
                             key={item.id}
+
                             type="button"
+
                             role="tab"
+
                             aria-selected={active}
+
                             disabled={disabled}
+
                             title={
                                 disabled
                                     ? 'Discard pending changes before switching sections'
                                     : item.label
                             }
+
                             onClick={() =>
                                 changeSection(item.id)
                             }
+
                             className={cn(
                                 'flex shrink-0 items-center gap-2 border-b-2 px-4 text-xs font-medium transition-colors',
 
@@ -287,8 +321,11 @@ export default function TablePage({
                 })}
             </div>
 
+            {/* Workspace Content */}
+
             <div
                 role="tabpanel"
+
                 className="min-h-0 flex-1 overflow-hidden"
             >
                 {renderContent()}

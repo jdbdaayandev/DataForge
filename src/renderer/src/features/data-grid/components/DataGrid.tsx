@@ -1,6 +1,8 @@
 import {
+    useEffect,
     useMemo,
-    useRef
+    useRef,
+    useState
 } from 'react'
 
 import {
@@ -10,7 +12,8 @@ import {
 } from '@tanstack/react-table'
 
 import type {
-    ColumnDef
+    ColumnDef,
+    ColumnSizingState
 } from '@tanstack/react-table'
 
 import {
@@ -20,7 +23,8 @@ import {
 
 import {
     KeyRound,
-    Table2
+    Table2,
+    RotateCcw
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -45,10 +49,27 @@ import {
     getCellKey
 } from '../utils/data-edit.utils'
 
+import {
+    MIN_COLUMN_WIDTH,
+    MAX_COLUMN_WIDTH,
+    clampColumnWidth,
+    getColumnAutoFitWidth
+} from '../utils/column-sizing.utils'
+
+import {
+    useColumnSizingStore
+} from '../stores/column-sizing.store'
+
+import {
+    useDataGridId
+} from '../contexts/DataGridContext'
+
 import DataGridCell from './DataGridCell'
 
 import DataGridCellEditor
     from './DataGridCellEditor'
+
+const EMPTY_SIZING: ColumnSizingState = {}
 
 export default function DataGrid({
     columns,
@@ -75,6 +96,43 @@ export default function DataGrid({
     const containerRef =
         useRef<HTMLDivElement>(null)
 
+    const gridId = useDataGridId()
+
+    const layoutKey = useMemo(
+        () => gridId
+            ? JSON.stringify([
+                gridId,
+                columns.map(column => column.name)
+            ])
+            : null,
+        [gridId, columns]
+    )
+
+    const savedSizing = useColumnSizingStore(
+        state => layoutKey
+            ? state.layouts[layoutKey] ?? EMPTY_SIZING
+            : EMPTY_SIZING
+    )
+
+    const saveColumnSizing = useColumnSizingStore(
+        state => state.setColumnSizing
+    )
+
+    const resetSavedSizing = useColumnSizingStore(
+        state => state.resetColumnSizing
+    )
+
+    const [columnSizing, setColumnSizing] =
+        useState<ColumnSizingState>(
+            () => ({ ...savedSizing })
+        )
+
+    useEffect(() => {
+        setColumnSizing({
+            ...savedSizing
+        })
+    }, [layoutKey, savedSizing])
+
     const rowHeight =
         GRID_ROW_HEIGHTS[density]
 
@@ -93,18 +151,149 @@ export default function DataGrid({
         return columns.map(
             (column, index) => ({
                 id: `column-${index}`,
+
                 accessorFn: row => row[index],
+
                 header: column.name,
-                size: getColumnWidth(column)
+
+                size: clampColumnWidth(
+                    getColumnWidth(column)
+                ),
+
+                minSize: MIN_COLUMN_WIDTH,
+
+                maxSize: MAX_COLUMN_WIDTH,
+
+                enableResizing: true
             })
         )
     }, [columns])
 
     const table = useReactTable({
         data: rows,
+
         columns: columnDefinitions,
-        getCoreRowModel: getCoreRowModel()
+
+        getCoreRowModel: getCoreRowModel(),
+
+        enableColumnResizing: true,
+
+        columnResizeMode: 'onChange',
+
+        columnResizeDirection: 'ltr',
+
+        state: {
+            columnSizing
+        },
+
+        onColumnSizingChange: setColumnSizing
     })
+
+    const resizingColumn =
+        table.getState()
+            .columnSizingInfo
+            .isResizingColumn
+
+    const wasResizing =
+        useRef(false)
+
+    useEffect(() => {
+        if (resizingColumn) {
+            wasResizing.current = true
+
+            return
+        }
+
+        if (wasResizing.current) {
+            wasResizing.current = false
+
+            if (layoutKey) {
+                saveColumnSizing(
+                    layoutKey,
+                    columnSizing
+                )
+            }
+        }
+    }, [
+        resizingColumn,
+        layoutKey,
+        columnSizing,
+        saveColumnSizing
+    ])
+
+    useEffect(() => {
+        if (!resizingColumn) {
+            return
+        }
+
+        const previousCursor =
+            document.body.style.cursor
+
+        const previousSelection =
+            document.body.style.userSelect
+
+        document.body.style.cursor =
+            'col-resize'
+
+        document.body.style.userSelect =
+            'none'
+
+        return () => {
+            document.body.style.cursor =
+                previousCursor
+
+            document.body.style.userSelect =
+                previousSelection
+        }
+    }, [resizingColumn])
+
+    function applySizing(
+        sizing: ColumnSizingState
+    ): void {
+        setColumnSizing(sizing)
+
+        if (layoutKey) {
+            saveColumnSizing(
+                layoutKey,
+                sizing
+            )
+        }
+    }
+
+    function autoFitColumn(
+        columnIndex: number
+    ): void {
+        const column =
+            columns[columnIndex]
+
+        if (!column) {
+            return
+        }
+
+        const metadata =
+            metadataMap.get(column.name)
+
+        const width =
+            getColumnAutoFitWidth(
+                column,
+                columnIndex,
+                rows,
+                metadata?.primaryKey === true
+            )
+
+        applySizing({
+            ...columnSizing,
+            [`column-${columnIndex}`]: width
+        })
+    }
+
+    function resetColumnWidths(): void {
+        setColumnSizing({})
+
+        if (layoutKey) {
+            resetSavedSizing(layoutKey)
+        }
+    }
 
     const tableRows =
         table.getRowModel().rows
@@ -128,6 +317,7 @@ export default function DataGrid({
 
             if (
                 editingCell &&
+                editingCell.rowIndex >= 0 &&
                 editingCell.rowIndex < tableRows.length
             ) {
                 indexes.push(
@@ -140,6 +330,10 @@ export default function DataGrid({
             ).sort((a, b) => a - b)
         }
     })
+
+    useEffect(() => {
+        rowVirtualizer.measure()
+    }, [rowHeight, rowVirtualizer])
 
     const virtualRows =
         rowVirtualizer.getVirtualItems()
@@ -162,278 +356,248 @@ export default function DataGrid({
     )
 
     return (
-        <div
-            ref={containerRef}
-            className="relative h-full min-h-0 overflow-auto bg-background"
-        >
-            <div
-                role="grid"
-                aria-rowcount={rows.length + 1}
-                aria-colcount={
-                    columns.length +
-                    (showRowNumbers ? 1 : 0)
-                }
-                aria-readonly={!editable}
-                style={{
-                    width: totalWidth,
-                    minWidth: '100%'
-                }}
-            >
-                {/* Column Headers */}
+        <div className="flex h-full min-h-0 flex-col">
 
-                <div
-                    role="rowgroup"
-                    className="sticky top-0 z-20 bg-surface"
+            {/* Column Management */}
+
+            <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
+
+                <span className="truncate text-[10px] text-muted">
+                    Drag column edges to resize · Double-click to auto-fit
+                </span>
+
+                <button
+                    type="button"
+                    title="Reset all column widths"
+                    disabled={
+                        Object.keys(columnSizing).length === 0 ||
+                        Boolean(resizingColumn)
+                    }
+                    onClick={resetColumnWidths}
+                    className="flex shrink-0 items-center gap-1.5 rounded px-2 py-0.5 text-[10px] text-muted hover:bg-secondary hover:text-foreground disabled:opacity-40"
                 >
-                    {table.getHeaderGroups().map(
-                        headerGroup => (
-                            <div
-                                key={headerGroup.id}
-                                role="row"
-                                aria-rowindex={1}
-                                className="flex border-b border-border"
-                                style={{
-                                    height: GRID_HEADER_HEIGHT
-                                }}
-                            >
-                                {showRowNumbers && (
-                                    <div
-                                        role="columnheader"
-                                        className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-border bg-surface text-xs text-muted"
-                                        style={{
-                                            width: ROW_NUMBER_WIDTH
-                                        }}
-                                    >
-                                        #
-                                    </div>
-                                )}
+                    <RotateCcw size={11}/>
 
-                                {headerGroup.headers.map(
-                                    (header, index) => {
-                                        const column =
-                                            columns[index]
+                    Reset widths
+                </button>
+            </div>
 
-                                        const metadata =
-                                            metadataMap.get(
-                                                column.name
-                                            )
+            {/* Scrollable Grid */}
 
-                                        return (
-                                            <div
-                                                key={header.id}
-                                                role="columnheader"
-                                                title={
-                                                    `${column.name} — ${
-                                                        metadata?.columnType ??
-                                                        column.dataType
-                                                    }`
-                                                }
-                                                style={{
-                                                    width: header.getSize()
-                                                }}
-                                                className="flex shrink-0 items-center gap-1.5 overflow-hidden border-r border-border px-2.5 text-xs font-semibold"
-                                            >
-                                                {metadata?.primaryKey && (
-                                                    <KeyRound
-                                                        size={12}
-                                                        className="shrink-0 text-warning"
-                                                    />
-                                                )}
+            <div
+                ref={containerRef}
+                className="relative min-h-0 flex-1 overflow-auto bg-background"
+            >
+                <div
+                    role="grid"
 
-                                                <span className="truncate">
-                                                    {header.isPlaceholder
-                                                        ? null
-                                                        : flexRender(
-                                                            header.column.columnDef.header,
-                                                            header.getContext()
-                                                        )}
-                                                </span>
-                                            </div>
-                                        )
-                                    }
-                                )}
-                            </div>
-                        )
-                    )}
-                </div>
+                    aria-rowcount={
+                        rows.length + 1
+                    }
 
-                {/* Empty State */}
+                    aria-colcount={
+                        columns.length +
+                        (showRowNumbers ? 1 : 0)
+                    }
 
-                {tableRows.length === 0 ? (
-                    <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-muted">
-                        <Table2 size={32}/>
+                    aria-readonly={!editable}
 
-                        <h3 className="text-sm font-medium">
-                            No records found
-                        </h3>
+                    style={{
+                        width: totalWidth,
+                        minWidth: '100%'
+                    }}
+                >
+                    {/* Column Headers */}
 
-                        <p className="text-xs">
-                            This table contains no records.
-                        </p>
-                    </div>
-                ) : (
                     <div
                         role="rowgroup"
-                        className="relative"
-                        style={{
-                            height:
-                                rowVirtualizer.getTotalSize()
-                        }}
+                        className="sticky top-0 z-20 bg-surface"
                     >
-                        {virtualRows.map(virtualRow => {
-                            const row =
-                                tableRows[virtualRow.index]
-
-                            const rowIndex =
-                                virtualRow.index
-
-                            const selected =
-                                selectedRow === rowIndex
-
-                            const modified =
-                                modifiedRows.has(rowIndex)
-
-                            return (
+                        {table.getHeaderGroups().map(
+                            headerGroup => (
                                 <div
-                                    key={row.id}
+                                    key={headerGroup.id}
+
                                     role="row"
-                                    aria-rowindex={rowIndex + 2}
-                                    aria-selected={selected}
-                                    onClick={() =>
-                                        onRowSelect?.(rowIndex)
-                                    }
+
+                                    aria-rowindex={1}
+
+                                    className="flex border-b border-border"
+
                                     style={{
-                                        height: rowHeight,
-
-                                        transform:
-                                            `translateY(${
-                                                virtualRow.start -
-                                                GRID_HEADER_HEIGHT
-                                            }px)`
+                                        height: GRID_HEADER_HEIGHT
                                     }}
-                                    className={cn(
-                                        'absolute left-0 top-0 flex w-full border-b border-border',
-
-                                        selected
-                                            ? 'bg-selection text-selection-text'
-                                            : rowIndex % 2 === 0
-                                                ? 'bg-background hover:bg-secondary'
-                                                : 'bg-surface hover:bg-secondary'
-                                    )}
                                 >
                                     {showRowNumbers && (
                                         <div
-                                            role="rowheader"
+                                            role="columnheader"
+
+                                            className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-border bg-surface text-xs text-muted"
+
                                             style={{
                                                 width: ROW_NUMBER_WIDTH
                                             }}
-                                            className={cn(
-                                                'sticky left-0 z-10 flex shrink-0 items-center justify-end gap-1 border-r border-border px-2 text-xs tabular-nums',
-
-                                                selected
-                                                    ? 'bg-selection text-selection-text'
-                                                    : 'bg-surface text-muted'
-                                            )}
                                         >
-                                            {modified && (
-                                                <span
-                                                    title="Modified row"
-                                                    className="size-1.5 shrink-0 rounded-full bg-warning"
-                                                />
-                                            )}
-
-                                            {
-                                                rowOffset +
-                                                rowIndex +
-                                                1
-                                            }
+                                            #
                                         </div>
                                     )}
 
-                                    {row.getVisibleCells().map(
-                                        (cell, columnIndex) => {
-                                            const key =
-                                                getCellKey(
-                                                    rowIndex,
-                                                    columnIndex
-                                                )
-
-                                            const change =
-                                                changes[key]
-
-                                            const value =
-                                                change
-                                                    ? change.newValue
-                                                    : cell.getValue() as DatabaseValue
-
+                                    {headerGroup.headers.map(
+                                        (header, index) => {
                                             const column =
-                                                columns[columnIndex]
+                                                columns[index]
 
                                             const metadata =
                                                 metadataMap.get(
                                                     column.name
                                                 )
 
-                                            const cellEditable =
-                                                editable &&
-                                                canEditCell?.(
-                                                    rowIndex,
-                                                    columnIndex
-                                                ) === true
-
-                                            const isEditing =
-                                                cellEditable &&
-                                                editingCell?.rowIndex === rowIndex &&
-                                                editingCell.columnIndex === columnIndex
+                                            const isResizing =
+                                                header.column.getIsResizing()
 
                                             return (
                                                 <div
-                                                    key={cell.id}
-                                                    role="gridcell"
-                                                    aria-readonly={!cellEditable}
+                                                    key={header.id}
+
+                                                    role="columnheader"
+
+                                                    title={
+                                                        `${column.name} — ${
+                                                            metadata?.columnType ??
+                                                            column.dataType
+                                                        }`
+                                                    }
+
                                                     style={{
-                                                        width:
-                                                            cell.column.getSize()
+                                                        width: header.getSize()
                                                     }}
-                                                    onDoubleClick={() => {
-                                                        if (cellEditable) {
-                                                            onStartEdit?.(
-                                                                rowIndex,
-                                                                columnIndex
-                                                            )
-                                                        }
-                                                    }}
+
                                                     className={cn(
-                                                        'relative shrink-0 overflow-hidden border-r border-border',
+                                                        'group relative flex shrink-0 items-center gap-1.5 border-r border-border pl-2.5 pr-3 text-xs font-semibold',
 
-                                                        cellEditable &&
-                                                        'cursor-text',
-
-                                                        change &&
-                                                        'bg-warning/15'
+                                                        isResizing &&
+                                                        'bg-primary/10'
                                                     )}
                                                 >
-                                                    {isEditing &&
-                                                    metadata &&
-                                                    onCommitEdit &&
-                                                    onCancelEdit ? (
-                                                        <DataGridCellEditor
-                                                            value={value}
-                                                            column={metadata}
-                                                            onCommit={onCommitEdit}
-                                                            onCancel={onCancelEdit}
-                                                        />
-                                                    ) : (
-                                                        <DataGridCell
-                                                            value={value}
+                                                    {metadata?.primaryKey && (
+                                                        <KeyRound
+                                                            size={12}
+                                                            className="shrink-0 text-warning"
                                                         />
                                                     )}
 
-                                                    {change && !isEditing && (
-                                                        <span
-                                                            title="Unsaved change"
-                                                            className="absolute right-0 top-0 size-2 bg-warning"
-                                                        />
+                                                    <span className="min-w-0 truncate">
+                                                        {header.isPlaceholder
+                                                            ? null
+                                                            : flexRender(
+                                                                header.column.columnDef.header,
+                                                                header.getContext()
+                                                            )}
+                                                    </span>
+
+                                                    {/* Resize Handle */}
+
+                                                    {header.column.getCanResize() && (
+                                                        <div
+                                                            role="separator"
+
+                                                            tabIndex={0}
+
+                                                            aria-label={
+                                                                `Resize ${column.name}`
+                                                            }
+
+                                                            aria-orientation="vertical"
+
+                                                            aria-valuemin={
+                                                                MIN_COLUMN_WIDTH
+                                                            }
+
+                                                            aria-valuemax={
+                                                                MAX_COLUMN_WIDTH
+                                                            }
+
+                                                            aria-valuenow={
+                                                                Math.round(
+                                                                    header.getSize()
+                                                                )
+                                                            }
+
+                                                            title="Drag to resize. Double-click to auto-fit."
+
+                                                            onMouseDown={
+                                                                header.getResizeHandler()
+                                                            }
+
+                                                            onTouchStart={
+                                                                header.getResizeHandler()
+                                                            }
+
+                                                            onClick={event =>
+                                                                event.stopPropagation()
+                                                            }
+
+                                                            onDoubleClick={event => {
+                                                                event.preventDefault()
+                                                                event.stopPropagation()
+
+                                                                autoFitColumn(index)
+                                                            }}
+
+                                                            onKeyDown={event => {
+                                                                if (
+                                                                    event.key === 'ArrowLeft' ||
+                                                                    event.key === 'ArrowRight'
+                                                                ) {
+                                                                    event.preventDefault()
+                                                                    event.stopPropagation()
+
+                                                                    const direction =
+                                                                        event.key === 'ArrowRight'
+                                                                            ? 1
+                                                                            : -1
+
+                                                                    const step =
+                                                                        event.shiftKey
+                                                                            ? 50
+                                                                            : 10
+
+                                                                    applySizing({
+                                                                        ...columnSizing,
+
+                                                                        [header.column.id]:
+                                                                            clampColumnWidth(
+                                                                                header.getSize() +
+                                                                                direction * step
+                                                                            )
+                                                                    })
+                                                                }
+
+                                                                if (
+                                                                    event.key === 'Enter'
+                                                                ) {
+                                                                    event.preventDefault()
+
+                                                                    autoFitColumn(index)
+                                                                }
+                                                            }}
+
+                                                            className={cn(
+                                                                'absolute right-0 top-0 z-10 flex h-full w-2 cursor-col-resize touch-none select-none justify-end',
+
+                                                                'focus-visible:outline-primary'
+                                                            )}
+                                                        >
+                                                            <div
+                                                                className={cn(
+                                                                    'h-full w-0.5 transition-colors',
+
+                                                                    isResizing
+                                                                        ? 'bg-primary'
+                                                                        : 'bg-transparent group-hover:bg-primary/40 hover:bg-primary'
+                                                                )}
+                                                            />
+                                                        </div>
                                                     )}
                                                 </div>
                                             )
@@ -441,9 +605,229 @@ export default function DataGrid({
                                     )}
                                 </div>
                             )
-                        })}
+                        )}
                     </div>
-                )}
+
+                    {/* Empty State */}
+
+                    {tableRows.length === 0 ? (
+                        <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-6 text-muted">
+                            <Table2 size={32}/>
+
+                            <h3 className="text-sm font-medium">
+                                No records found
+                            </h3>
+
+                            <p className="text-xs">
+                                This table contains no records.
+                            </p>
+                        </div>
+                    ) : (
+                        <div
+                            role="rowgroup"
+
+                            className="relative"
+
+                            style={{
+                                height:
+                                    rowVirtualizer.getTotalSize()
+                            }}
+                        >
+                            {virtualRows.map(virtualRow => {
+                                const row =
+                                    tableRows[virtualRow.index]
+
+                                if (!row) {
+                                    return null
+                                }
+
+                                const rowIndex =
+                                    virtualRow.index
+
+                                const selected =
+                                    selectedRow === rowIndex
+
+                                const modified =
+                                    modifiedRows.has(rowIndex)
+
+                                return (
+                                    <div
+                                        key={row.id}
+
+                                        role="row"
+
+                                        aria-rowindex={
+                                            rowIndex + 2
+                                        }
+
+                                        aria-selected={
+                                            selected
+                                        }
+
+                                        onClick={() =>
+                                            onRowSelect?.(
+                                                rowIndex
+                                            )
+                                        }
+
+                                        style={{
+                                            height: rowHeight,
+
+                                            transform:
+                                                `translateY(${
+                                                    virtualRow.start -
+                                                    GRID_HEADER_HEIGHT
+                                                }px)`
+                                        }}
+
+                                        className={cn(
+                                            'absolute left-0 top-0 flex w-full border-b border-border',
+
+                                            selected
+                                                ? 'bg-selection text-selection-text'
+                                                : rowIndex % 2 === 0
+                                                    ? 'bg-background hover:bg-secondary'
+                                                    : 'bg-surface hover:bg-secondary'
+                                        )}
+                                    >
+                                        {showRowNumbers && (
+                                            <div
+                                                role="rowheader"
+
+                                                style={{
+                                                    width: ROW_NUMBER_WIDTH
+                                                }}
+
+                                                className={cn(
+                                                    'sticky left-0 z-10 flex shrink-0 items-center justify-end gap-1 border-r border-border px-2 text-xs tabular-nums',
+
+                                                    selected
+                                                        ? 'bg-selection text-selection-text'
+                                                        : 'bg-surface text-muted'
+                                                )}
+                                            >
+                                                {modified && (
+                                                    <span
+                                                        title="Modified row"
+
+                                                        className="size-1.5 shrink-0 rounded-full bg-warning"
+                                                    />
+                                                )}
+
+                                                {
+                                                    rowOffset +
+                                                    rowIndex +
+                                                    1
+                                                }
+                                            </div>
+                                        )}
+
+                                        {row.getVisibleCells().map(
+                                            (cell, columnIndex) => {
+                                                const key =
+                                                    getCellKey(
+                                                        rowIndex,
+                                                        columnIndex
+                                                    )
+
+                                                const change =
+                                                    changes[key]
+
+                                                const value =
+                                                    change
+                                                        ? change.newValue
+                                                        : cell.getValue() as DatabaseValue
+
+                                                const column =
+                                                    columns[columnIndex]
+
+                                                const metadata =
+                                                    metadataMap.get(
+                                                        column.name
+                                                    )
+
+                                                const cellEditable =
+                                                    editable &&
+                                                    canEditCell?.(
+                                                        rowIndex,
+                                                        columnIndex
+                                                    ) === true
+
+                                                const isEditing =
+                                                    cellEditable &&
+                                                    editingCell?.rowIndex === rowIndex &&
+                                                    editingCell.columnIndex === columnIndex
+
+                                                return (
+                                                    <div
+                                                        key={cell.id}
+
+                                                        role="gridcell"
+
+                                                        aria-readonly={
+                                                            !cellEditable
+                                                        }
+
+                                                        style={{
+                                                            width:
+                                                                cell.column.getSize()
+                                                        }}
+
+                                                        onDoubleClick={() => {
+                                                            if (cellEditable) {
+                                                                onStartEdit?.(
+                                                                    rowIndex,
+                                                                    columnIndex
+                                                                )
+                                                            }
+                                                        }}
+
+                                                        className={cn(
+                                                            'relative shrink-0 overflow-hidden border-r border-border',
+
+                                                            cellEditable &&
+                                                            'cursor-text',
+
+                                                            change &&
+                                                            'bg-warning/15'
+                                                        )}
+                                                    >
+                                                        {isEditing &&
+                                                        metadata &&
+                                                        onCommitEdit &&
+                                                        onCancelEdit ? (
+                                                            <DataGridCellEditor
+                                                                value={value}
+
+                                                                column={metadata}
+
+                                                                onCommit={onCommitEdit}
+
+                                                                onCancel={onCancelEdit}
+                                                            />
+                                                        ) : (
+                                                            <DataGridCell
+                                                                value={value}
+                                                            />
+                                                        )}
+
+                                                        {change && !isEditing && (
+                                                            <span
+                                                                title="Unsaved change"
+
+                                                                className="absolute right-0 top-0 size-2 bg-warning"
+                                                            />
+                                                        )}
+                                                    </div>
+                                                )
+                                            }
+                                        )}
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     )

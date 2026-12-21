@@ -1,64 +1,64 @@
-import { defineConfig } from 'vitest/config'
 import { resolve } from 'node:path'
+import { defineConfig } from 'electron-vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
 
-    resolve: {
+    main: {
 
-        alias: {
+        resolve: {
 
-            '@': resolve(
-                __dirname,
-                'src/renderer/src'
-            ),
+            alias: {
 
-            '@renderer': resolve(
-                __dirname,
-                'src/renderer/src'
-            ),
-
-            '@shared': resolve(
-                __dirname,
-                'src/shared'
-            )
+                '@shared': resolve(
+                    __dirname,
+                    'src/shared'
+                )
+            }
         }
     },
 
-    test: {
+    preload: {
 
-        environment: 'node',
+        resolve: {
 
-        globals: false,
+            alias: {
 
-        include: [
-            'tests/**/*.test.ts',
-            'tests/**/*.test.tsx'
-        ],
-
-        clearMocks: true,
-
-        restoreMocks: true,
-
-        mockReset: true,
-
-        testTimeout: 10000,
-
-        coverage: {
-
-            provider: 'v8',
-
-            reporter: [
-                'text',
-                'html',
-                'json'
-            ],
-
-            reportsDirectory: './coverage',
-
-            include: [
-                'src/main/database/mutations/**/*.ts',
-                'src/renderer/src/features/data-grid/**/*.ts'
-            ]
+                '@shared': resolve(
+                    __dirname,
+                    'src/shared'
+                )
+            }
         }
+    },
+
+    renderer: {
+
+        resolve: {
+
+            alias: {
+
+                '@': resolve(
+                    __dirname,
+                    'src/renderer/src'
+                ),
+
+                '@renderer': resolve(
+                    __dirname,
+                    'src/renderer/src'
+                ),
+
+                '@shared': resolve(
+                    __dirname,
+                    'src/shared'
+                )
+            }
+        },
+
+        plugins: [
+            react(),
+            tailwindcss()
+        ]
     }
 })

@@ -1,5 +1,10 @@
 import mysql from 'mysql2/promise'
 
+import { buildTableFilter } from '../../utils/table-filter.builder'
+import { validateTableFilter } from '../../utils/table-filter.validator'
+
+import { validateTableSort } from '../../utils/table-sort.validator'
+
 import type {
     Connection,
     RowDataPacket,
@@ -1140,24 +1145,39 @@ export class MySQLDriver implements DatabaseDriver {
             const primaryColumns =
                 primaryIndex?.columns ?? []
 
-            const orderBy =
-                primaryColumns.length > 0
+            const sorting = validateTableSort(pagination.sort)
+            const filter = validateTableFilter(pagination.filter)
+            const columns = sorting.length || filter.conditions.length ? await this.getColumns(table) : []
+            const available = new Set(columns.map(column => column.name))
+            const where = buildTableFilter(filter, available, name => this.quoteIdentifier(name))
+            const ordered = new Set<string>()
+            const clauses: string[] = []
 
-                    ? ` ORDER BY ${
-                        primaryColumns
-                            .map(column =>
-                                this.quoteIdentifier(column)
-                            )
-                            .join(', ')
-                    }`
+            for (const item of sorting) {
+                if (!available.has(item.columnName)) {
+                    throw new DatabaseError(
+                        'INVALID_CONFIGURATION',
+                        'Unknown sorting column.'
+                    )
+                }
+                ordered.add(item.columnName)
+                clauses.push(`${this.quoteIdentifier(item.columnName)} ${item.direction === 'desc' ? 'DESC' : 'ASC'}`)
+            }
 
-                    : ''
+            for (const column of primaryColumns) {
+                if (!ordered.has(column)) {
+                    clauses.push(`${this.quoteIdentifier(column)} ASC`)
+                }
+            }
+
+            const orderBy = clauses.length ? ` ORDER BY ${clauses.join(', ')}` : ''
 
             // Retrieve one additional record to
             // determine whether another page exists.
 
             const sql =
                 `SELECT * FROM ${tableName}` +
+                where.sql +
                 orderBy +
                 ' LIMIT ? OFFSET ?'
 
@@ -1165,6 +1185,7 @@ export class MySQLDriver implements DatabaseDriver {
                 await this.runQuery(sql, {
 
                     parameters: [
+                        ...where.parameters,
                         pageSize + 1,
                         offset
                     ]

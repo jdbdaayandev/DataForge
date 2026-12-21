@@ -8,6 +8,10 @@ import type {
     TableDataResult
 } from '@shared/types/database.types'
 
+import type { TableFilter } from '@shared/types/table-filter.types'
+
+import type { TableSortColumn } from '@shared/types/table-sort.types'
+
 import type {
     ExplorerNode
 } from '@/features/explorer/types/explorer.types'
@@ -47,6 +51,15 @@ interface TableDataState {
     error: string | null
 }
 
+const EMPTY_FILTER: TableFilter = { match: 'all', conditions: [] }
+
+const FILTER_OPERATORS = new Set([
+    'eq', 'ne', 'gt', 'gte', 'lt', 'lte',
+    'contains', 'startsWith', 'endsWith', 'isNull', 'isNotNull'
+])
+
+const EMPTY_SORT: TableSortColumn[] = []
+
 interface PaginationState {
 
     contextKey: string
@@ -54,6 +67,10 @@ interface PaginationState {
     page: number
 
     pageSize: number
+
+    sort: TableSortColumn[]
+
+    filter: TableFilter
 }
 
 // =========================================
@@ -136,10 +153,12 @@ export function useTableData(
         useState<PaginationState>({
             contextKey,
             page: 1,
-            pageSize: defaultPageSize
+            pageSize: defaultPageSize,
+            sort: EMPTY_SORT,
+            filter: EMPTY_FILTER
         })
 
-    const currentPagination =
+    const currentPagination: PaginationState =
         pagination.contextKey === contextKey
 
             ? pagination
@@ -147,10 +166,12 @@ export function useTableData(
             : {
                 contextKey,
                 page: 1,
-                pageSize: defaultPageSize
+                pageSize: defaultPageSize,
+                sort: EMPTY_SORT,
+                filter: EMPTY_FILTER
             }
 
-    const { page, pageSize } =
+    const { page, pageSize, sort, filter } =
         currentPagination
 
     const [revision, setRevision] =
@@ -206,6 +227,8 @@ export function useTableData(
         contextKey,
         page,
         pageSize,
+        sort,
+        filter,
         revision
     ])
 
@@ -295,7 +318,9 @@ export function useTableData(
                         table,
                         {
                             page,
-                            pageSize
+                            pageSize,
+                            sort,
+                            filter
                         }
                     )
 
@@ -386,6 +411,8 @@ export function useTableData(
         connectedAt,
         page,
         pageSize,
+        sort,
+        filter,
         requestKey
     ])
 
@@ -489,9 +516,9 @@ export function useTableData(
             error: null
         }))
         setRevision(ticket)
-        return JSON.stringify([contextKey, page, pageSize, ticket])
+        return JSON.stringify([contextKey, page, pageSize, sort, filter, ticket])
 
-    }, [contextKey, page, pageSize])
+    }, [contextKey, page, pageSize, sort, filter])
 
     // -------------------------------------
     // Go to page
@@ -528,7 +555,9 @@ export function useTableData(
 
                 page: targetPage,
 
-                pageSize
+                pageSize,
+                sort,
+                filter
             })
         },
 
@@ -536,7 +565,9 @@ export function useTableData(
             canLoad,
             isLoading,
             contextKey,
-            pageSize
+            pageSize,
+            sort,
+            filter
         ]
     )
 
@@ -608,16 +639,66 @@ export function useTableData(
 
                 page: 1,
 
-                pageSize: normalizePageSize(size)
+                pageSize: normalizePageSize(size),
+                sort,
+                filter
             })
         },
 
         [
             canLoad,
             isLoading,
-            contextKey
+            contextKey,
+            sort,
+            filter
         ]
     )
+
+    const changeSort = useCallback((nextSort: TableSortColumn[]): void => {
+        if (!canLoad || isLoading || nextSort.length > 16) return
+        const seen = new Set<string>()
+        for (const item of nextSort) {
+            if (!item.columnName || item.columnName.length > 255 ||
+                item.columnName.includes("\0") ||
+                (item.direction !== "asc" && item.direction !== "desc") ||
+                seen.has(item.columnName.toLowerCase())) return
+            seen.add(item.columnName.toLowerCase())
+        }
+        if (JSON.stringify(nextSort) === JSON.stringify(sort)) return
+        setPagination({ contextKey, page: 1, pageSize,
+            sort: nextSort.map(item => ({ ...item })), filter })
+    }, [canLoad, isLoading, contextKey, pageSize, sort, filter])
+
+    const clearSort = useCallback(() => changeSort([]), [changeSort])
+
+    const changeFilter = useCallback((nextFilter: TableFilter): void => {
+        if (!canLoad || isLoading) return
+        if (nextFilter.match !== 'all' && nextFilter.match !== 'any') return
+        if (!Array.isArray(nextFilter.conditions) || nextFilter.conditions.length > 32) return
+
+        for (const item of nextFilter.conditions) {
+            if (typeof item.columnName !== 'string' || !item.columnName.length ||
+                item.columnName.length > 255 || item.columnName.includes('\0') ||
+                !FILTER_OPERATORS.has(item.operator)) return
+
+            if (item.operator === 'isNull' || item.operator === 'isNotNull') {
+                if (item.value !== undefined) return
+            } else if (typeof item.value !== 'string' || item.value.length > 4096) {
+                return
+            }
+        }
+
+        const normalized: TableFilter = {
+            match: nextFilter.conditions.length ? nextFilter.match : 'all',
+            conditions: nextFilter.conditions.map(item => ({ ...item }))
+        }
+
+        if (JSON.stringify(normalized) === JSON.stringify(filter)) return
+
+        setPagination({ contextKey, page: 1, pageSize, sort, filter: normalized })
+    }, [canLoad, isLoading, contextKey, pageSize, sort, filter])
+
+    const clearFilter = useCallback(() => changeFilter(EMPTY_FILTER), [changeFilter])
 
     // -------------------------------------
     // Public API
@@ -669,6 +750,14 @@ export function useTableData(
 
         nextPage,
 
-        changePageSize
+        changePageSize,
+
+        sort,
+        changeSort,
+        clearSort,
+
+        filter,
+        changeFilter,
+        clearFilter
     }
 }

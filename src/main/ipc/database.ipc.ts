@@ -44,6 +44,9 @@ import {
     validateQueryOptions
 } from './database-ipc.validator'
 
+import { validateTableFilter } from '../database/utils/table-filter.validator'
+import { validateTableSort } from '../database/utils/table-sort.validator'
+
 const trustedWindows = new WeakSet<BrowserWindow>()
 
 let registered = false
@@ -332,7 +335,19 @@ export function registerDatabaseIPC(): void {
         (id, table, pagination) => connectionManager.getTableData(
             validateConnectionId(id),
             validateTableReference(table),
-            validatePagination(pagination)
+            {
+                ...validatePagination(pagination),
+                filter: validateTableFilter(
+                    typeof pagination === 'object' && pagination !== null
+                        ? (pagination as Record<string, unknown>).filter
+                        : undefined
+                ),
+                sort: validateTableSort(
+                    typeof pagination === 'object' && pagination !== null
+                        ? (pagination as Record<string, unknown>).sort
+                        : undefined
+                )
+            }
         )
     )
 

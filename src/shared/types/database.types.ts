@@ -1,3 +1,11 @@
+import type {
+    TableSortColumn
+} from './table-sort.types'
+
+import type {
+    TableFilter
+} from './table-filter.types'
+
 export type DatabaseEngine =
     | 'mysql'
     | 'mariadb'
@@ -195,6 +203,8 @@ export interface QueryResult {
 export interface PaginationOptions {
     page: number
     pageSize: number
+    sort?: TableSortColumn[]
+    filter?: TableFilter
 }
 
 export interface TableDataResult extends QueryResult {

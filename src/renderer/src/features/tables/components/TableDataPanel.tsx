@@ -71,6 +71,11 @@ import {
 import DataGrid
     from '@/features/data-grid/components/DataGrid'
 
+import DataGridFilterBar from '@/features/data-grid/components/DataGridFilterBar'
+import type { TableFilter } from '@shared/types/table-filter.types'
+import DataGridSortBar from '@/features/data-grid/components/DataGridSortBar'
+import type { TableSortColumn } from '@shared/types/table-sort.types'
+
 import DataGridToolbar
     from '@/features/data-grid/components/DataGridToolbar'
 
@@ -166,7 +171,11 @@ export default function TableDataPanel({
         firstPage,
         previousPage,
         nextPage,
-        changePageSize
+        changePageSize,
+        sort,
+        changeSort,
+        filter,
+        changeFilter
     } = useTableData(node)
 
     // Scope row-indexed drafts and metadata to the actual loaded dataset.
@@ -948,6 +957,22 @@ export default function TableDataPanel({
         action()
     }
 
+    const sortingDisabled = navigationLocked || staleDraft || isLoading || isPending ||
+        !isConnected || (!isSnapshotCurrent && !error)
+
+    function handleSort(next: TableSortColumn[]): void {
+        if (sortingDisabled || isLiveMutationLocked()) return
+        if (next.length > 0 && (!result || next.some(item => !result.columns.some(column => column.name === item.columnName)))) return
+        navigate(() => changeSort(next))
+    }
+
+    function handleFilter(next: TableFilter): void {
+        if (sortingDisabled || isLiveMutationLocked()) return
+        if (next.conditions.length > 0 && (!result || next.conditions.some(item =>
+            !result.columns.some(column => column.name === item.columnName)))) return
+        navigate(() => changeFilter(next))
+    }
+
     return (
         <section className="relative flex h-full min-h-0 flex-col">
 
@@ -1006,6 +1031,21 @@ export default function TableDataPanel({
                 onDiscard={handleDiscard}
                 onInsert={handleInsert}
                 onDelete={handleDelete}
+            />
+
+            <DataGridSortBar
+                columns={result?.columns ?? []}
+                sort={sort}
+                disabled={sortingDisabled}
+                onChange={handleSort}
+            />
+
+            <DataGridFilterBar
+                key={JSON.stringify([connectionId, databaseName, tableName, loadedConnectedAt])}
+                columns={result?.columns ?? []}
+                filter={filter}
+                disabled={sortingDisabled}
+                onChange={handleFilter}
             />
 
             {(saveError || (save.status === 'success' && save.error)) && (
@@ -1159,6 +1199,12 @@ export default function TableDataPanel({
                     ) : (
                         <DataGrid
                             key={requestKey}
+                            columnLayoutKey={connectionId && tableReference
+                                ? JSON.stringify([connectionId, tableReference.databaseName,
+                                    tableReference.schemaName ?? null, tableReference.tableName])
+                                : undefined}
+                            columnLayoutDisabled={sortingDisabled}
+                            canChangeColumnLayout={() => !sortingDisabled && !isLiveMutationLocked()}
 
                             columns={result.columns}
                             rows={result.rows}

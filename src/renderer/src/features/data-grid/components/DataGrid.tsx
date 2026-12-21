@@ -69,6 +69,16 @@ import DataGridCell from './DataGridCell'
 import DataGridCellEditor
     from './DataGridCellEditor'
 
+import DataGridColumnBar from './DataGridColumnBar'
+import { resolveColumnLayout, useColumnLayoutStore } from '../stores/column-layout.store'
+import type { ColumnLayout } from '../stores/column-layout.store'
+
+type LayoutGridProps = DataGridProps & {
+    columnLayoutKey?: string
+    columnLayoutDisabled?: boolean
+    canChangeColumnLayout?: () => boolean
+}
+
 const EMPTY_SIZING: ColumnSizingState = {}
 
 export default function DataGrid({
@@ -91,8 +101,11 @@ export default function DataGrid({
     canEditCell,
     onStartEdit,
     onCommitEdit,
-    onCancelEdit
-}: DataGridProps): React.JSX.Element {
+    onCancelEdit,
+    columnLayoutKey,
+    columnLayoutDisabled = false,
+    canChangeColumnLayout
+}: LayoutGridProps): React.JSX.Element {
     const containerRef =
         useRef<HTMLDivElement>(null)
 
@@ -107,6 +120,32 @@ export default function DataGrid({
             : null,
         [gridId, columns]
     )
+
+    const savedLayout = useColumnLayoutStore(state =>
+        columnLayoutKey ? state.layouts[columnLayoutKey] : undefined
+    )
+    const columnLayout = useMemo(() => resolveColumnLayout(
+        columns.map(column => column.name), savedLayout
+    ), [columns, savedLayout])
+    const originalIndexes = useMemo(() => new Map(
+        columns.map((column, index) => [column.name, index])
+    ), [columns])
+    // Duplicate result labels are ambiguous; leave those grids unchanged.
+    const layoutEnabled = Boolean(columnLayoutKey) && originalIndexes.size === columns.length
+    const visibleIndexes = useMemo(() => layoutEnabled
+        ? columnLayout.order.filter(name => !columnLayout.hidden.includes(name))
+            .map(name => originalIndexes.get(name)!)
+        : columns.map((_, index) => index),
+        [layoutEnabled, columnLayout, originalIndexes, columns])
+    const layoutLocked = columnLayoutDisabled || editingCell !== null || Object.keys(changes).length > 0
+
+    function updateLayout(next?: ColumnLayout): void {
+        if (!columnLayoutKey || !layoutEnabled || layoutLocked || resizingColumn ||
+            (canChangeColumnLayout && !canChangeColumnLayout())) return
+        const store = useColumnLayoutStore.getState()
+        if (next) store.setLayout(columnLayoutKey, resolveColumnLayout(columns.map(c => c.name), next))
+        else store.resetLayout(columnLayoutKey)
+    }
 
     const savedSizing = useColumnSizingStore(
         state => layoutKey
@@ -148,8 +187,10 @@ export default function DataGrid({
     const columnDefinitions = useMemo<
         ColumnDef<DataGridRow, DatabaseValue>[]
     >(() => {
-        return columns.map(
-            (column, index) => ({
+        return visibleIndexes.map(
+            index => {
+                const column = columns[index]
+                return ({
                 id: `column-${index}`,
 
                 accessorFn: row => row[index],
@@ -166,8 +207,9 @@ export default function DataGrid({
 
                 enableResizing: true
             })
+            }
         )
-    }, [columns])
+    }, [columns, visibleIndexes])
 
     const table = useReactTable({
         data: rows,
@@ -358,6 +400,15 @@ export default function DataGrid({
     return (
         <div className="flex h-full min-h-0 flex-col">
 
+            {layoutEnabled && (
+                <DataGridColumnBar
+                    layout={columnLayout}
+                    disabled={layoutLocked || Boolean(resizingColumn)}
+                    onChange={updateLayout}
+                    onReset={() => updateLayout()}
+                />
+            )}
+
             {/* Column Management */}
 
             <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
@@ -396,7 +447,7 @@ export default function DataGrid({
                     }
 
                     aria-colcount={
-                        columns.length +
+                        visibleIndexes.length +
                         (showRowNumbers ? 1 : 0)
                     }
 
@@ -443,7 +494,8 @@ export default function DataGrid({
                                     )}
 
                                     {headerGroup.headers.map(
-                                        (header, index) => {
+                                        (header) => {
+                                            const index = Number(header.column.id.slice(7))
                                             const column =
                                                 columns[index]
 
@@ -723,7 +775,8 @@ export default function DataGrid({
                                         )}
 
                                         {row.getVisibleCells().map(
-                                            (cell, columnIndex) => {
+                                            (cell) => {
+                                                const columnIndex = Number(cell.column.id.slice(7))
                                                 const key =
                                                     getCellKey(
                                                         rowIndex,

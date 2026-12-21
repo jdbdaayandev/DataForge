@@ -1,0 +1,44 @@
+import type { ConnectionConfig } from '@shared/types/database.types'
+import type { QueryExecutionOutcome, QueryCancellationResult } from '@shared/types/query-execution.types'
+import { validateQueryExecution } from './query-execution.validator'
+import { QueryExecutionRegistry } from './query-execution.registry'
+import { executeMySQLQuery } from './mysql-query.executor'
+
+// Main-process-only resolver: must validate the live session and return its
+// authenticated configuration, never credentials supplied by the renderer.
+export type ExecutionConfigResolver = (connectionId: string, expectedConnectedAt: number) => ConnectionConfig
+
+export class QueryExecutionManager {
+    private readonly registry = new QueryExecutionRegistry()
+    private closed = false
+
+    constructor(private readonly resolveConfig: ExecutionConfigResolver) {}
+
+    async run(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {
+        if (this.closed) throw new Error('Execution manager is shutting down.')
+        const request = validateQueryExecution(input)
+        const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+        if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
+        const entry = this.registry.register(request, ownerId)
+        try {
+            return await executeMySQLQuery(config, entry, () => {
+                if (this.closed) throw new Error('Execution manager is shutting down.')
+                this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+            })
+        } finally {
+            this.registry.release(entry)
+        }
+    }
+
+    cancel(ownerId: number, requestId: string): QueryCancellationResult {
+        const entry = typeof requestId === 'string' ? this.registry.get(requestId, ownerId) : undefined
+        if (!entry) return { accepted: false, message: 'No active execution found.' }
+        this.registry.cancel(entry)
+        return { accepted: true, message: entry.dispatched ? 'Execution connection closed. Server outcome is not confirmed.' : 'Cancellation requested before SQL dispatch.' }
+    }
+
+    shutdown(): void {
+        this.closed = true
+        this.registry.cancelAll()
+    }
+}

@@ -7,6 +7,7 @@ import SqlEditor from '@/features/sql-editor/components/SqlEditor'
 import SqlEditorToolbar from '@/features/sql-editor/components/SqlEditorToolbar'
 import SqlEditorStatusBar from '@/features/sql-editor/components/SqlEditorStatusBar'
 import SqlResultsPanel from '@/features/sql-editor/components/SqlResultsPanel'
+import { useSqlAutocomplete } from '@/features/sql-editor/hooks/useSqlAutocomplete'
 import { useQueryContext } from '@/features/sql-editor/hooks/useQueryContext'
 import type { SqlEditorPosition, SqlEditorTheme } from '@/features/sql-editor/types/sql-editor.types'
 
@@ -30,6 +31,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     const [percent, setPercent] = useState(35)
     const [collapsed, setCollapsed] = useState(false)
     const [maximized, setMaximized] = useState(false)
+    useSqlAutocomplete(tab, active, ready ? instance.current : null, context.names)
     const wordWrap = wrap ?? preferences.wordWrap
     const clamp = (value: number) => Math.min(75, Math.max(15, value))
 

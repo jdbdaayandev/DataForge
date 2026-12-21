@@ -7,9 +7,7 @@ import type {
 import type {
     MutationRequest,
     MutationResult,
-    MutationValue,
     MutationSummary,
-    MutationColumnValue,
     MutationOperationResult,
     RecordMutation
 } from '../../../shared/types/mutation.types'
@@ -24,18 +22,16 @@ import {
 
 import {
     loadMutationMetadata,
-    validateMutationMetadata,
-    qualifyMutationTable,
-    quoteMutationIdentifier
-} from './mutation.metadata'
-
-import type {
-    MutationTableMetadata
+    validateMutationMetadata
 } from './mutation.metadata'
 
 import {
     validateMutationSafety
 } from './mutation-safety'
+
+import {
+    lockMutationRecords
+} from './mutation.conflict'
 
 import {
     MutationError,
@@ -61,7 +57,7 @@ interface SqlModeRow extends RowDataPacket {
 }
 
 // =========================================
-// Mutation summary
+// Create mutation summary
 // =========================================
 
 function createSummary(
@@ -69,13 +65,9 @@ function createSummary(
 ): MutationSummary {
 
     const summary: MutationSummary = {
-
         inserted: 0,
-
         updated: 0,
-
         deleted: 0,
-
         total: operations.length
     }
 
@@ -84,21 +76,15 @@ function createSummary(
         switch (operation.type) {
 
             case 'insert':
-
                 summary.inserted++
-
                 break
 
             case 'update':
-
                 summary.updated++
-
                 break
 
             case 'delete':
-
                 summary.deleted++
-
                 break
         }
     }
@@ -120,9 +106,7 @@ function validateBatchSize(
     ) {
 
         throw new MutationError(
-
             'INVALID_MUTATION',
-
             `A mutation batch must contain between 1 and ${MAX_BATCH_OPERATIONS} operations.`
         )
     }
@@ -130,125 +114,15 @@ function validateBatchSize(
     const serialized =
         JSON.stringify(request)
 
-    const size = Buffer.byteLength(
-        serialized,
-        'utf8'
-    )
+    const size =
+        Buffer.byteLength(serialized, 'utf8')
 
     if (size > MAX_BATCH_BYTES) {
 
         throw new MutationError(
-
             'INVALID_MUTATION',
-
             'The mutation batch exceeds the maximum supported size of 16 MB.'
         )
-    }
-}
-
-// =========================================
-// Normalize original database values
-// =========================================
-
-function normalizeOriginalValue(
-    value: unknown
-): MutationValue {
-
-    if (value === null) {
-
-        return null
-    }
-
-    if (
-        typeof value === 'string' ||
-        typeof value === 'boolean'
-    ) {
-
-        return value
-    }
-
-    if (typeof value === 'number') {
-
-        if (
-            !Number.isFinite(value) ||
-            (
-                Number.isInteger(value) &&
-                !Number.isSafeInteger(value)
-            )
-        ) {
-
-            throw new MutationError(
-
-                'INVALID_MUTATION',
-
-                'The database returned an unsupported numeric value.'
-            )
-        }
-
-        return value
-    }
-
-    if (typeof value === 'bigint') {
-
-        return value.toString()
-    }
-
-    throw new MutationError(
-
-        'UNSUPPORTED_TABLE',
-
-        'Binary or complex record values cannot currently be verified.'
-    )
-}
-
-// =========================================
-// Compare original values
-// =========================================
-
-function valuesMatch(
-
-    actual: unknown,
-
-    expected: MutationValue
-
-): boolean {
-
-    const normalized =
-        normalizeOriginalValue(actual)
-
-    return normalized === expected
-}
-
-// =========================================
-// Collect original record values
-// =========================================
-
-function getOriginalValues(
-    operation: RecordMutation
-): MutationColumnValue[] {
-
-    switch (operation.type) {
-
-        case 'insert':
-
-            return []
-
-        case 'update':
-
-            return operation.changes.map(
-                change => ({
-
-                    columnName:
-                        change.columnName,
-
-                    value:
-                        change.originalValue
-                })
-            )
-
-        case 'delete':
-
-            return operation.originalValues
     }
 }
 
@@ -262,7 +136,6 @@ async function enableStrictMode(
 
     const [rows] =
         await connection.query<SqlModeRow[]>(
-
             `
                 SELECT
                     @@SESSION.sql_mode AS sqlMode
@@ -275,9 +148,7 @@ async function enableStrictMode(
     ) {
 
         throw new MutationError(
-
             'TRANSACTION_FAILED',
-
             'Unable to verify the current SQL mode.'
         )
     }
@@ -301,307 +172,101 @@ async function enableStrictMode(
         [...modes].join(',')
 
     await connection.execute(
-
         'SET SESSION sql_mode = ?',
-
         [sqlMode]
     )
 
-    // Foreign key constraints must remain enabled.
+    // Enforce foreign key constraints.
 
     await connection.query(
-
         'SET SESSION foreign_key_checks = 1'
     )
 
-    // Unique constraints must remain enabled.
+    // Enforce unique constraints.
 
     await connection.query(
-
         'SET SESSION unique_checks = 1'
     )
 
     // Limit row lock waiting time.
 
     await connection.query(
-
         `SET SESSION innodb_lock_wait_timeout = ${LOCK_WAIT_TIMEOUT}`
     )
 
     // Limit metadata lock waiting time.
 
     await connection.query(
-
         `SET SESSION lock_wait_timeout = ${LOCK_WAIT_TIMEOUT}`
     )
 }
 
 // =========================================
-// Validate duplicate record operations
+// Validate mutation result
 // =========================================
 
-function validateDuplicateRecords(
+function validateOperationResult(
 
-    metadata: MutationTableMetadata,
-
-    operations: RecordMutation[]
-
-): void {
-
-    const records = new Set<string>()
-
-    for (const operation of operations) {
-
-        // Inserts do not necessarily have a
-        // primary key before execution.
-
-        if (operation.type === 'insert') {
-
-            continue
-        }
-
-        const identity = metadata.primaryKeys.map(
-            columnName => {
-
-                const key =
-                    operation.primaryKeys.find(
-                        item =>
-                            item.columnName === columnName
-                    )
-
-                if (!key || key.value === null) {
-
-                    throw new MutationError(
-
-                        'INVALID_PRIMARY_KEY',
-
-                        'The complete primary key is required.',
-
-                        operation.id
-                    )
-                }
-
-                return [
-
-                    columnName,
-
-                    String(key.value)
-                ]
-            }
-        )
-
-        const recordKey =
-            JSON.stringify(identity)
-
-        if (records.has(recordKey)) {
-
-            throw new MutationError(
-
-                'INVALID_MUTATION',
-
-                'Multiple mutations target the same record.',
-
-                operation.id
-            )
-        }
-
-        records.add(recordKey)
-    }
-}
-
-// =========================================
-// Lock and verify original record
-// =========================================
-
-async function lockAndValidateRecord(
-
-    connection: Connection,
-
-    request: MutationRequest,
+    result: ResultSetHeader,
 
     operation: RecordMutation
 
-): Promise<void> {
+): void {
 
-    if (operation.type === 'insert') {
-
-        return
-    }
-
-    const qualifiedTable =
-        qualifyMutationTable(request.table)
-
-    const originalValues =
-        getOriginalValues(operation)
-
-    const expectedValues =
-        new Map<string, MutationValue>()
-
-    // Include all primary key values.
-
-    for (const key of operation.primaryKeys) {
-
-        expectedValues.set(
-
-            key.columnName,
-
-            key.value
-        )
-    }
-
-    // Include original column values.
-
-    for (const original of originalValues) {
-
-        if (
-            expectedValues.has(original.columnName) &&
-            expectedValues.get(original.columnName) !==
-                original.value
-        ) {
-
-            throw new MutationError(
-
-                'INVALID_MUTATION',
-
-                'Conflicting original record values.',
-
-                operation.id
-            )
-        }
-
-        expectedValues.set(
-
-            original.columnName,
-
-            original.value
-        )
-    }
-
-    const columns =
-        [...expectedValues.keys()]
-
-    if (columns.length === 0) {
-
-        throw new MutationError(
-
-            'INVALID_MUTATION',
-
-            'No original record values are available.',
-
-            operation.id
-        )
-    }
-
-    const selectColumns = columns.map(
-
-        (columnName, index) =>
-
-            `${quoteMutationIdentifier(columnName)} AS value_${index}`
-    )
-
-    const conditions =
-        operation.primaryKeys.map(
-
-            key =>
-
-                `${quoteMutationIdentifier(key.columnName)} <=> ?`
-        )
-
-    if (conditions.length === 0) {
-
-        throw new MutationError(
-
-            'INVALID_PRIMARY_KEY',
-
-            'Record locking requires a primary key.',
-
-            operation.id
-        )
-    }
-
-    const parameters =
-        operation.primaryKeys.map(
-            key => key.value
-        )
-
-    const sql = `
-
-        SELECT
-
-            ${selectColumns.join(', ')}
-
-        FROM
-
-            ${qualifiedTable}
-
-        WHERE
-
-            ${conditions.join(' AND ')}
-
-        LIMIT 2
-
-        FOR UPDATE
-    `
-
-    const [rows] =
-        await connection.execute<RowDataPacket[]>(
-
-            sql,
-
-            parameters
-        )
-
-    // The original record must still exist
-    // and identify exactly one database row.
-
-    if (rows.length !== 1) {
-
-        throw new MutationError(
-
-            'RECORD_CONFLICT',
-
-            'The original record no longer exists or could not be uniquely identified.',
-
-            operation.id
-        )
-    }
-
-    const row = rows[0]
-
-    for (
-        let index = 0;
-        index < columns.length;
-        index++
+    if (
+        !Number.isSafeInteger(result.affectedRows) ||
+        result.affectedRows < 0
     ) {
 
-        const columnName =
-            columns[index]
+        throw new MutationError(
+            'TRANSACTION_FAILED',
+            'The database returned an invalid affected row count.',
+            operation.id
+        )
+    }
 
-        const expected =
-            expectedValues.get(columnName)
+    // Every grid mutation must target
+    // exactly one database record.
 
-        const actual =
-            row[`value_${index}`]
+    if (result.affectedRows > 1) {
 
-        if (
-            expected === undefined ||
-            !valuesMatch(actual, expected)
-        ) {
+        throw new MutationError(
+            'TRANSACTION_FAILED',
+            'The operation affected more than one record.',
+            operation.id
+        )
+    }
 
-            throw new MutationError(
+    // Reject zero affected rows rather than
+    // silently accepting an unverified write.
 
-                'RECORD_CONFLICT',
+    if (result.affectedRows === 0) {
 
-                `The original value of "${columnName}" has changed. Refresh the table before saving.`,
+        throw new MutationError(
+            'RECORD_CONFLICT',
+            'The operation did not affect a record. Refresh the table before saving.',
+            operation.id
+        )
+    }
 
-                operation.id
-            )
-        }
+    // Reject database warnings to prevent
+    // silent truncation or coercion.
+
+    if (
+        !Number.isSafeInteger(result.warningStatus) ||
+        result.warningStatus !== 0
+    ) {
+
+        throw new MutationError(
+            'TRANSACTION_FAILED',
+            'The database returned warnings or an invalid warning count.',
+            operation.id
+        )
     }
 }
 
 // =========================================
-// Execute one mutation
+// Execute individual mutation
 // =========================================
 
 async function executeOperation(
@@ -616,114 +281,25 @@ async function executeOperation(
 
     try {
 
-        // Lock the target record and compare
-        // its current values with the snapshot.
-
-        await lockAndValidateRecord(
-
-            connection,
-
-            request,
-
-            operation
-        )
-
-        // Build a parameterized SQL statement.
+        // Existing records have already been
+        // locked and verified during preflight.
 
         const statement =
             buildMutationStatement(
-
                 request.table,
-
                 operation
             )
 
         const [result] =
             await connection.execute<ResultSetHeader>(
-
                 statement.sql,
-
                 statement.parameters
             )
 
-        // ---------------------------------
-        // Validate affected rows
-        // ---------------------------------
-
-        if (
-            !Number.isSafeInteger(result.affectedRows) ||
-            result.affectedRows < 0
-        ) {
-
-            throw new MutationError(
-
-                'TRANSACTION_FAILED',
-
-                'The database returned an invalid affected row count.',
-
-                operation.id
-            )
-        }
-
-        switch (operation.type) {
-
-            case 'insert':
-
-            case 'delete':
-
-                if (result.affectedRows !== 1) {
-
-                    throw new MutationError(
-
-                        'RECORD_CONFLICT',
-
-                        'The operation did not affect exactly one record.',
-
-                        operation.id
-                    )
-                }
-
-                break
-
-            case 'update':
-
-                if (result.affectedRows > 1) {
-
-                    throw new MutationError(
-
-                        'TRANSACTION_FAILED',
-
-                        'The update affected more than one record.',
-
-                        operation.id
-                    )
-                }
-
-                // Zero affected rows may represent
-                // an update that changes no stored value.
-
-                break
-        }
-
-        // ---------------------------------
-        // Reject database warnings
-        // ---------------------------------
-
-        if (result.warningStatus > 0) {
-
-            throw new MutationError(
-
-                'TRANSACTION_FAILED',
-
-                'The database returned warnings. The transaction will be rolled back.',
-
-                operation.id
-            )
-        }
-
-        // ---------------------------------
-        // Construct operation result
-        // ---------------------------------
+        validateOperationResult(
+            result,
+            operation
+        )
 
         const operationResult:
             MutationOperationResult = {
@@ -736,8 +312,8 @@ async function executeOperation(
                     result.affectedRows
             }
 
-        // Only expose insert IDs that can be
-        // represented without numeric precision loss.
+        // Return insert IDs only when their
+        // numeric precision can be preserved.
 
         if (
             operation.type === 'insert' &&
@@ -754,9 +330,7 @@ async function executeOperation(
     } catch (error) {
 
         throw normalizeMutationError(
-
             error,
-
             operation.id
         )
     }
@@ -774,8 +348,7 @@ export async function executeMutationTransaction(
 
 ): Promise<MutationResult> {
 
-    const startedAt =
-        Date.now()
+    const startedAt = Date.now()
 
     let transactionStarted = false
 
@@ -786,7 +359,7 @@ export async function executeMutationTransaction(
     try {
 
         // ---------------------------------
-        // 1. Validate mutation request
+        // 1. Validate incoming request
         // ---------------------------------
 
         const request =
@@ -801,7 +374,7 @@ export async function executeMutationTransaction(
         await enableStrictMode(connection)
 
         // ---------------------------------
-        // 3. Begin transaction
+        // 3. Begin database transaction
         // ---------------------------------
 
         await connection.beginTransaction()
@@ -814,50 +387,72 @@ export async function executeMutationTransaction(
 
         const metadata =
             await loadMutationMetadata(
-
                 connection,
-
                 request.table
             )
 
         // ---------------------------------
-        // 5. Validate mutation operations
+        // 5. Validate all mutation operations
         // ---------------------------------
 
         for (const operation of request.operations) {
 
-            validateMutationMetadata(
+            try {
 
-                metadata,
+                validateMutationMetadata(
+                    metadata,
+                    operation
+                )
 
-                operation
-            )
+            } catch (error) {
+
+                throw normalizeMutationError(
+                    error,
+                    operation.id
+                )
+            }
         }
 
         // ---------------------------------
-        // 6. Reject duplicate record targets
-        // ---------------------------------
-
-        validateDuplicateRecords(
-
-            metadata,
-
-            request.operations
-        )
-
-        // ---------------------------------
-        // 7. Trigger and foreign key safety
+        // 6. Verify mutation safety
         // ---------------------------------
 
         await validateMutationSafety(
-
             connection,
-
             request
         )
 
         // ---------------------------------
-        // 8. Execute mutation operations
+        // 7. Lock and verify existing records
+        // ---------------------------------
+
+        const conflictReport =
+            await lockMutationRecords(
+                connection,
+                request,
+                metadata
+            )
+
+        const expectedLockedRecords =
+            request.operations.filter(
+                operation =>
+                    operation.type !== 'insert'
+            ).length
+
+        if (
+            conflictReport.verified !== true ||
+            conflictReport.lockedRecords !==
+                expectedLockedRecords
+        ) {
+
+            throw new MutationError(
+                'RECORD_CONFLICT',
+                'Not all existing records could be verified and locked.'
+            )
+        }
+
+        // ---------------------------------
+        // 8. Execute all mutations
         // ---------------------------------
 
         const results:
@@ -867,11 +462,8 @@ export async function executeMutationTransaction(
 
             const result =
                 await executeOperation(
-
                     connection,
-
                     request,
-
                     operation
                 )
 
@@ -879,14 +471,25 @@ export async function executeMutationTransaction(
         }
 
         // ---------------------------------
-        // 9. Prepare successful result
+        // 9. Verify completed operations
         // ---------------------------------
+
+        if (
+            results.length !==
+                request.operations.length
+        ) {
+
+            throw new MutationError(
+                'TRANSACTION_FAILED',
+                'Not all mutation operations were completed.'
+            )
+        }
 
         const summary =
             createSummary(request.operations)
 
         // ---------------------------------
-        // 10. Commit transaction
+        // 10. Commit database transaction
         // ---------------------------------
 
         commitAttempted = true
@@ -898,7 +501,7 @@ export async function executeMutationTransaction(
         transactionStarted = false
 
         // ---------------------------------
-        // 11. Return transaction result
+        // 11. Return confirmed result
         // ---------------------------------
 
         return {
@@ -925,9 +528,7 @@ export async function executeMutationTransaction(
         ) {
 
             throw new MutationError(
-
                 'COMMIT_UNKNOWN',
-
                 'The database commit outcome could not be confirmed. Verify the affected records before attempting another save.'
             )
         }
@@ -950,9 +551,7 @@ export async function executeMutationTransaction(
             } catch {
 
                 throw new MutationError(
-
                     'ROLLBACK_FAILED',
-
                     'The transaction rollback could not be confirmed. Verify the database before attempting another save.'
                 )
             }
@@ -963,8 +562,7 @@ export async function executeMutationTransaction(
     } finally {
 
         // The executor owns this dedicated
-        // connection. Never reuse it after
-        // transaction completion or failure.
+        // connection. Never reuse it.
 
         try {
 
@@ -973,7 +571,7 @@ export async function executeMutationTransaction(
         } catch {
 
             // Cleanup errors must not override
-            // a confirmed transaction outcome.
+            // the confirmed transaction outcome.
         }
     }
 }

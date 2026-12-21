@@ -1,5 +1,7 @@
 import {
     useEffect,
+    useId,
+    useMemo,
     useState
 } from 'react'
 
@@ -13,8 +15,16 @@ import {
 } from 'lucide-react'
 
 import type {
+    ColumnInfo
+} from '@shared/types/database.types'
+
+import type {
     ExplorerNode
 } from '@/features/explorer/types/explorer.types'
+
+import type {
+    InsertColumnMetadata
+} from '@/features/data-grid/types/record-mutation.types'
 
 import {
     requestConnection
@@ -31,6 +41,10 @@ import {
 import {
     useDataEdits
 } from '@/features/data-grid/hooks/useDataEdits'
+
+import {
+    useRecordMutations
+} from '@/features/data-grid/hooks/useRecordMutations'
 
 import {
     useTableStructure
@@ -56,6 +70,12 @@ import DataGridStatusBar
 import DataGridPagination
     from '@/features/data-grid/components/DataGridPagination'
 
+import InsertRecordDialog
+    from '@/features/data-grid/components/InsertRecordDialog'
+
+import PendingRecordsPanel
+    from '@/features/data-grid/components/PendingRecordsPanel'
+
 interface TableDataPanelProps {
     node: ExplorerNode
 
@@ -69,17 +89,36 @@ interface RowSelection {
     index: number
 }
 
+interface InspectedColumn {
+    name: string
+    generated: boolean
+    canUpdate: boolean
+    canInsert: boolean
+    hasDefault: boolean
+}
+
 interface WritableMetadata {
     requestKey: string
-    columns: Set<string>
+    columns: InspectedColumn[]
     error: string | null
 }
 
-const EMPTY_COLUMNS = new Set<string>()
+const EMPTY_METADATA: ColumnInfo[] = []
+
+const EMPTY_INSPECTED: InspectedColumn[] = []
 
 function quoteIdentifier(
     identifier: string
 ): string {
+    if (
+        !identifier ||
+        identifier.includes('\0')
+    ) {
+        throw new Error(
+            'Invalid database identifier.'
+        )
+    }
+
     return `\`${identifier.replace(/`/g, '``')}\``
 }
 
@@ -87,7 +126,7 @@ export default function TableDataPanel({
     node,
     onDirtyChange
 }: TableDataPanelProps): React.JSX.Element {
-    const data = useTableData(node)
+    const gridScopeId = useId()
 
     const {
         result,
@@ -110,14 +149,16 @@ export default function TableDataPanel({
         previousPage,
         nextPage,
         changePageSize
-    } = data
+    } = useTableData(node)
 
     const density = usePreferencesStore(
-        state => state.preferences.dataGrid.rowDensity
+        state =>
+            state.preferences.dataGrid.rowDensity
     )
 
     const showRowNumbers = usePreferencesStore(
-        state => state.preferences.dataGrid.showRowNumbers
+        state =>
+            state.preferences.dataGrid.showRowNumbers
     )
 
     const tableReference =
@@ -130,14 +171,20 @@ export default function TableDataPanel({
         )
 
     const metadata =
-        structureState.structure?.columns ?? []
+        structureState.structure?.columns ??
+        EMPTY_METADATA
+
+    const connectionId =
+        node.connectionId
+
+    const databaseName =
+        node.databaseName
+
+    const tableName =
+        node.tableName ?? node.name
 
     const [writableMetadata, setWritableMetadata] =
         useState<WritableMetadata | null>(null)
-
-    const connectionId = node.connectionId
-    const databaseName = node.databaseName
-    const tableName = node.tableName ?? node.name
 
     const canInspectColumns = Boolean(
         isConnected &&
@@ -165,55 +212,69 @@ export default function TableDataPanel({
 
         const id = connectionId
 
-        const sql =
-            `SHOW FULL COLUMNS FROM ${
-                quoteIdentifier(databaseName)
-            }.${
-                quoteIdentifier(tableName)
-            }`
+        const database = databaseName
 
         async function inspectColumns(): Promise<void> {
             try {
+                const sql =
+                    `SHOW FULL COLUMNS FROM ${
+                        quoteIdentifier(database)
+                    }.${
+                        quoteIdentifier(tableName)
+                    }`
+
                 const response =
                     await databaseService.query.execute(
                         id,
                         sql
                     )
 
-                const fieldIndex =
-                    response.columns.findIndex(
+                const findIndex = (
+                    name: string
+                ): number => {
+                    return response.columns.findIndex(
                         column =>
-                            column.name.toLowerCase() === 'field'
+                            column.name.toLowerCase() === name
                     )
+                }
+
+                const fieldIndex =
+                    findIndex('field')
 
                 const extraIndex =
-                    response.columns.findIndex(
-                        column =>
-                            column.name.toLowerCase() === 'extra'
-                    )
+                    findIndex('extra')
 
                 const privilegesIndex =
-                    response.columns.findIndex(
-                        column =>
-                            column.name.toLowerCase() === 'privileges'
-                    )
+                    findIndex('privileges')
+
+                const defaultIndex =
+                    findIndex('default')
 
                 if (
                     fieldIndex === -1 ||
                     extraIndex === -1 ||
-                    privilegesIndex === -1
+                    privilegesIndex === -1 ||
+                    defaultIndex === -1
                 ) {
                     throw new Error(
-                        'Writable column metadata is unavailable.'
+                        'Column metadata is unavailable.'
                     )
                 }
 
-                const writable = new Set<string>()
+                const columns: InspectedColumn[] = []
 
                 for (const row of response.rows) {
-                    const field = row[fieldIndex]
-                    const extra = row[extraIndex]
-                    const privileges = row[privilegesIndex]
+                    const field =
+                        row[fieldIndex]
+
+                    const extra =
+                        row[extraIndex]
+
+                    const privileges =
+                        row[privilegesIndex]
+
+                    const defaultValue =
+                        row[defaultIndex]
 
                     if (
                         typeof field !== 'string' ||
@@ -224,27 +285,44 @@ export default function TableDataPanel({
                     }
 
                     const generated =
-                        /(?:virtual|stored|persistent)\s+generated/i.test(extra)
+                        /(?:virtual|stored|persistent)\s+generated/i.test(
+                            extra
+                        )
 
-                    const canUpdate =
+                    const permissions =
                         privileges
                             .toLowerCase()
                             .split(',')
-                            .map(item => item.trim())
-                            .includes('update')
+                            .map(
+                                item => item.trim()
+                            )
 
-                    if (
-                        !generated &&
-                        canUpdate
-                    ) {
-                        writable.add(field)
-                    }
+                    columns.push({
+                        name: field,
+
+                        generated,
+
+                        canUpdate:
+                            !generated &&
+                            permissions.includes('update'),
+
+                        canInsert:
+                            !generated &&
+                            permissions.includes('insert'),
+
+                        hasDefault:
+                            (
+                                defaultValue !== null &&
+                                defaultValue !== undefined
+                            ) ||
+                            /default_generated/i.test(extra)
+                    })
                 }
 
                 if (!cancelled) {
                     setWritableMetadata({
                         requestKey,
-                        columns: writable,
+                        columns,
                         error: null
                     })
                 }
@@ -252,10 +330,11 @@ export default function TableDataPanel({
                 if (!cancelled) {
                     setWritableMetadata({
                         requestKey,
-                        columns: new Set(),
-                        error: error instanceof Error
-                            ? error.message
-                            : 'Unable to inspect writable columns.'
+                        columns: [],
+                        error:
+                            error instanceof Error
+                                ? error.message
+                                : 'Unable to inspect columns.'
                     })
                 }
             }
@@ -277,34 +356,151 @@ export default function TableDataPanel({
     const writableReady =
         writableMetadata?.requestKey === requestKey
 
-    const writableColumns =
+    const inspectedColumns =
         writableReady
             ? writableMetadata.columns
-            : EMPTY_COLUMNS
+            : EMPTY_INSPECTED
 
-    const editEnabled =
+    const inspectedMap = useMemo(
+        () => new Map(
+            inspectedColumns.map(
+                column => [
+                    column.name,
+                    column
+                ]
+            )
+        ),
+        [inspectedColumns]
+    )
+
+    const writableColumns = useMemo(
+        () => new Set(
+            inspectedColumns
+                .filter(
+                    column => column.canUpdate
+                )
+                .map(
+                    column => column.name
+                )
+        ),
+        [inspectedColumns]
+    )
+
+    const insertColumns = useMemo<
+        InsertColumnMetadata[]
+    >(() => {
+        return [...metadata]
+            .sort(
+                (a, b) =>
+                    a.ordinalPosition -
+                    b.ordinalPosition
+            )
+            .map(column => {
+                const inspected =
+                    inspectedMap.get(column.name)
+
+                return {
+                    column,
+
+                    generated:
+                        inspected?.generated ??
+                        false,
+
+                    insertable:
+                        inspected?.canInsert ??
+                        false,
+
+                    hasDefault:
+                        inspected?.hasDefault ??
+                        false
+                }
+            })
+    }, [
+        metadata,
+        inspectedMap
+    ])
+
+    const metadataReady =
         canInspectColumns &&
         writableReady &&
+        !writableMetadata?.error &&
         !structureState.isLoading &&
         !structureState.error &&
+        metadata.length > 0 &&
+        metadata.every(
+            column =>
+                inspectedMap.has(column.name)
+        )
+
+    const editEnabled =
+        metadataReady &&
         writableColumns.size > 0
 
     const edits = useDataEdits({
         result,
         metadata,
         writableColumns,
+
         enabled: editEnabled,
+
         requestKey
     })
+
+    const canInsertRecords =
+        metadataReady &&
+        !edits.staleDraft &&
+        insertColumns.some(
+            column => column.insertable
+        ) &&
+        insertColumns.every(metadata => {
+            return (
+                metadata.insertable ||
+                metadata.generated ||
+                metadata.column.autoIncrement ||
+                metadata.hasDefault ||
+                metadata.column.nullable
+            )
+        })
+
+    // DELETE permission is enforced by the database
+    // when the save engine is implemented.
+
+    const canDeleteRecords =
+        metadataReady &&
+        edits.hasPrimaryKey &&
+        !edits.staleDraft
+
+    const mutations = useRecordMutations({
+        result,
+        metadata,
+        requestKey,
+
+        canInsert: canInsertRecords,
+
+        canDelete: canDeleteRecords
+    })
+
+    const staleDraft =
+        edits.staleDraft ||
+        mutations.staleDraft
 
     const editable =
         editEnabled &&
         edits.hasPrimaryKey &&
-        !edits.staleDraft
+        !staleDraft &&
+        !mutations.insertDialogOpen
+
+    const hasChanges =
+        edits.hasChanges ||
+        mutations.hasChanges
+
+    const isEditing =
+        edits.editingCell !== null ||
+        mutations.insertDialogOpen
 
     const dirty =
-        edits.hasChanges ||
-        edits.editingCell !== null
+        hasChanges ||
+        isEditing
 
     useEffect(() => {
         onDirtyChange?.(dirty)
@@ -325,14 +521,81 @@ export default function TableDataPanel({
             ? selection.index
             : null
 
+    const selectedRowDeleted =
+        selectedRow !== null &&
+        mutations.isDeleted(selectedRow)
+
+    const selectedRowModified =
+        selectedRow !== null &&
+        Object.values(edits.changes).some(
+            change =>
+                change.rowIndex === selectedRow
+        )
+
+    const canDeleteSelected =
+        selectedRow !== null &&
+        !staleDraft &&
+        (
+            selectedRowDeleted ||
+            (
+                !selectedRowModified &&
+                mutations.canDeleteRow(selectedRow)
+            )
+        )
+
+    const rowOffset =
+        result
+            ? (
+                (result.page - 1) *
+                result.pageSize
+            )
+            : (
+                (page - 1) *
+                pageSize
+            )
+
+    // Scope deleted-row styling to this grid.
+    // Existing DataGrid sizing and virtualization
+    // remain unchanged.
+
+    const deletedRowStyles = useMemo(() => {
+        if (staleDraft) {
+            return ''
+        }
+
+        const selector =
+            `#${CSS.escape(gridScopeId)}`
+
+        return mutations.deleted.map(record => {
+            const rowSelector =
+                `${selector} [role="row"][aria-rowindex="${record.rowIndex + 2}"]`
+
+            return `
+                ${rowSelector} {
+                    opacity: 0.65;
+                    background-color: rgba(220, 38, 38, 0.10);
+                }
+
+                ${rowSelector} [role="gridcell"] {
+                    text-decoration: line-through;
+                    text-decoration-color: #dc2626;
+                }
+            `
+        }).join('\n')
+    }, [
+        gridScopeId,
+        mutations.deleted,
+        staleDraft
+    ])
+
     let readOnlyReason = ''
 
     if (node.type !== 'table') {
         readOnlyReason =
-            'Only base tables support editing.'
-    } else if (edits.staleDraft) {
+            'Only base tables support mutations.'
+    } else if (staleDraft) {
         readOnlyReason =
-            'The original data context changed.'
+            'The original record context changed.'
     } else if (
         structureState.isLoading ||
         (
@@ -342,18 +605,15 @@ export default function TableDataPanel({
     ) {
         readOnlyReason =
             'Checking column metadata...'
-    } else if (
-        structureState.error ||
-        writableMetadata?.error
-    ) {
+    } else if (!metadataReady) {
         readOnlyReason =
-            'Unable to verify writable columns.'
+            'Unable to verify table metadata.'
     } else if (!edits.hasPrimaryKey) {
         readOnlyReason =
-            'A primary key is required for editing.'
+            'A primary key is required for updates and deletions.'
     } else if (writableColumns.size === 0) {
         readOnlyReason =
-            'No writable columns are available.'
+            'No writable update columns.'
     }
 
     function handleRefresh(): void {
@@ -362,6 +622,7 @@ export default function TableDataPanel({
         }
 
         setSelection(null)
+
         refresh()
     }
 
@@ -376,15 +637,76 @@ export default function TableDataPanel({
 
     function handleDiscard(): void {
         if (
-            edits.hasChanges &&
+            hasChanges &&
             !window.confirm(
-                'Discard all unsaved record changes?'
+                'Discard all pending insertions, edits and deletions?'
             )
         ) {
             return
         }
 
         edits.discardChanges()
+
+        mutations.discardMutations()
+    }
+
+    function handleInsert(): void {
+        if (
+            isEditing ||
+            staleDraft ||
+            !canInsertRecords
+        ) {
+            return
+        }
+
+        mutations.openInsertDialog()
+    }
+
+    function handleDelete(): void {
+        if (
+            selectedRow === null ||
+            !canDeleteSelected ||
+            isEditing
+        ) {
+            return
+        }
+
+        mutations.toggleDeleteRecord(
+            selectedRow
+        )
+    }
+
+    function canEditCell(
+        rowIndex: number,
+        columnIndex: number
+    ): boolean {
+        return (
+            editable &&
+            !mutations.isDeleted(rowIndex) &&
+            edits.canEditCell(
+                rowIndex,
+                columnIndex
+            )
+        )
+    }
+
+    function handleStartEdit(
+        rowIndex: number,
+        columnIndex: number
+    ): void {
+        if (
+            !canEditCell(
+                rowIndex,
+                columnIndex
+            )
+        ) {
+            return
+        }
+
+        edits.startEdit(
+            rowIndex,
+            columnIndex
+        )
     }
 
     function navigate(
@@ -395,11 +717,14 @@ export default function TableDataPanel({
         }
 
         setSelection(null)
+
         action()
     }
 
     return (
-        <section className="flex h-full min-h-0 flex-col">
+        <section className="relative flex h-full min-h-0 flex-col">
+
+            {/* Toolbar */}
 
             <DataGridToolbar
                 isLoading={isLoading}
@@ -408,23 +733,56 @@ export default function TableDataPanel({
                 pageSize={pageSize}
 
                 editable={editable}
-                hasChanges={edits.hasChanges}
+                hasChanges={hasChanges}
+
                 changeCount={edits.changeCount}
-                modifiedRowCount={edits.modifiedRowCount}
-                isEditing={edits.editingCell !== null}
-                readOnlyReason={readOnlyReason}
+
+                modifiedRowCount={
+                    edits.modifiedRowCount
+                }
+
+                isEditing={isEditing}
+
+                insertCount={
+                    mutations.insertCount
+                }
+
+                deleteCount={
+                    mutations.deleteCount
+                }
+
+                canInsert={
+                    canInsertRecords &&
+                    !staleDraft
+                }
+
+                canDelete={
+                    canDeleteSelected
+                }
+
+                selectedRowDeleted={
+                    selectedRowDeleted
+                }
+
+                readOnlyReason={
+                    readOnlyReason
+                }
 
                 onRefresh={handleRefresh}
                 onDiscard={handleDiscard}
+                onInsert={handleInsert}
+                onDelete={handleDelete}
             />
 
-            {edits.hasChanges ? (
+            {/* Pending Changes Notice */}
+
+            {hasChanges ? (
                 <div className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
                     <Pencil size={13}/>
 
-                    {edits.staleDraft
-                        ? 'The data context changed. Discard pending edits before continuing.'
-                        : 'Changes are staged locally and have not been saved to the database.'}
+                    {staleDraft
+                        ? 'The original data context changed. Discard pending changes before continuing.'
+                        : 'Pending changes are stored locally. Database saving is not enabled yet.'}
                 </div>
             ) : (
                 isConnected &&
@@ -439,7 +797,24 @@ export default function TableDataPanel({
                 )
             )}
 
-            <div className="min-h-0 flex-1 overflow-hidden">
+            {selectedRowModified && (
+                <div className="shrink-0 border-b border-border px-3 py-1.5 text-[11px] text-muted">
+                    Revert the selected row's edits before deleting it.
+                </div>
+            )}
+
+            {/* Main Grid */}
+
+            <div
+                id={gridScopeId}
+                className="min-h-0 flex-1 overflow-hidden"
+            >
+                {deletedRowStyles && (
+                    <style>
+                        {deletedRowStyles}
+                    </style>
+                )}
+
                 {isPending ? (
                     <div className="flex h-full items-center justify-center gap-2 text-sm text-muted">
                         <LoaderCircle
@@ -461,7 +836,7 @@ export default function TableDataPanel({
                         </h3>
 
                         <p className="text-center text-xs text-muted">
-                            Connect to the database to browse records.
+                            Connect to browse records.
                         </p>
 
                         {node.connectionId && (
@@ -542,32 +917,52 @@ export default function TableDataPanel({
                             rows={result.rows}
 
                             density={density}
-                            showRowNumbers={showRowNumbers}
 
-                            rowOffset={
-                                (result.page - 1) *
-                                result.pageSize
+                            showRowNumbers={
+                                showRowNumbers
                             }
 
-                            selectedRow={selectedRow}
-                            onRowSelect={handleRowSelect}
+                            rowOffset={rowOffset}
+
+                            selectedRow={
+                                selectedRow
+                            }
+
+                            onRowSelect={
+                                handleRowSelect
+                            }
 
                             editable={editable}
-                            columnMetadata={metadata}
+
+                            columnMetadata={
+                                metadata
+                            }
 
                             changes={
-                                edits.staleDraft
+                                staleDraft
                                     ? {}
                                     : edits.changes
                             }
 
-                            editingCell={edits.editingCell}
+                            editingCell={
+                                edits.editingCell
+                            }
 
-                            canEditCell={edits.canEditCell}
+                            canEditCell={
+                                canEditCell
+                            }
 
-                            onStartEdit={edits.startEdit}
-                            onCommitEdit={edits.commitEdit}
-                            onCancelEdit={edits.cancelEdit}
+                            onStartEdit={
+                                handleStartEdit
+                            }
+
+                            onCommitEdit={
+                                edits.commitEdit
+                            }
+
+                            onCancelEdit={
+                                edits.cancelEdit
+                            }
                         />
                     )
                 ) : (
@@ -579,8 +974,28 @@ export default function TableDataPanel({
                 )}
             </div>
 
+            {/* Pending Insertions and Deletions */}
+
+            <PendingRecordsPanel
+                inserted={mutations.inserted}
+                deleted={mutations.deleted}
+
+                rowOffset={rowOffset}
+
+                onRemoveInserted={
+                    mutations.removeInsertedRecord
+                }
+
+                onRestoreDeleted={
+                    mutations.restoreRecordById
+                }
+            />
+
+            {/* Pagination */}
+
             <DataGridPagination
                 key={requestKey}
+
                 result={result}
                 page={page}
                 pageSize={pageSize}
@@ -628,11 +1043,40 @@ export default function TableDataPanel({
                 }
             />
 
+            {/* Status Bar */}
+
             <DataGridStatusBar
                 result={result}
                 isLoading={isLoading}
                 selectedRow={selectedRow}
             />
+
+            {/* Insert Record Dialog */}
+
+            {mutations.insertDialogOpen && (
+                <InsertRecordDialog
+                    key={requestKey}
+
+                    tableName={tableName}
+
+                    columns={insertColumns}
+
+                    onSubmit={record => {
+                        if (
+                            !staleDraft &&
+                            canInsertRecords
+                        ) {
+                            mutations.insertRecord(
+                                record
+                            )
+                        }
+                    }}
+
+                    onClose={
+                        mutations.closeInsertDialog
+                    }
+                />
+            )}
         </section>
     )
 }

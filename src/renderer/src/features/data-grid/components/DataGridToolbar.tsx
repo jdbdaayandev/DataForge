@@ -23,10 +23,20 @@ interface DataGridToolbarProps {
     modifiedRowCount?: number
     isEditing?: boolean
 
+    insertCount?: number
+    deleteCount?: number
+
+    canInsert?: boolean
+    canDelete?: boolean
+
+    selectedRowDeleted?: boolean
+
     readOnlyReason?: string
 
     onRefresh: () => void
     onDiscard?: () => void
+    onInsert?: () => void
+    onDelete?: () => void
 }
 
 export default function DataGridToolbar({
@@ -41,30 +51,39 @@ export default function DataGridToolbar({
     modifiedRowCount = 0,
     isEditing = false,
 
+    insertCount = 0,
+    deleteCount = 0,
+
+    canInsert = false,
+    canDelete = false,
+
+    selectedRowDeleted = false,
+
     readOnlyReason,
 
     onRefresh,
-    onDiscard
+    onDiscard,
+    onInsert,
+    onDelete
 }: DataGridToolbarProps): React.JSX.Element {
+    const busy =
+        isLoading ||
+        isPending ||
+        !isConnected ||
+        isEditing
+
+    const buttonClass =
+        'flex h-7 shrink-0 items-center gap-1.5 rounded border border-border px-2 text-xs hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-40'
+
     return (
         <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-surface px-3">
 
             <button
                 type="button"
-                title={
-                    hasChanges
-                        ? 'Discard pending changes before refreshing'
-                        : 'Refresh records'
-                }
-                disabled={
-                    !isConnected ||
-                    isLoading ||
-                    isPending ||
-                    hasChanges ||
-                    isEditing
-                }
+                title="Refresh records"
+                disabled={busy || hasChanges}
                 onClick={onRefresh}
-                className="flex h-7 shrink-0 items-center gap-2 rounded border border-border bg-background px-2.5 text-xs hover:bg-secondary disabled:opacity-40"
+                className={buttonClass}
             >
                 <RefreshCw
                     size={13}
@@ -80,40 +99,68 @@ export default function DataGridToolbar({
 
             <button
                 type="button"
-                disabled
-                title="Insert record — Phase 4.4"
-                className="rounded p-1.5 text-success opacity-40"
+                title="Insert new record"
+                disabled={busy || !canInsert}
+                onClick={onInsert}
+                className={cn(
+                    buttonClass,
+                    'text-success'
+                )}
             >
-                <Plus size={16}/>
+                <Plus size={15}/>
+
+                Insert
+            </button>
+
+            <button
+                type="button"
+                title={
+                    selectedRowDeleted
+                        ? 'Restore selected record'
+                        : 'Delete selected record'
+                }
+                disabled={busy || !canDelete}
+                onClick={onDelete}
+                className={cn(
+                    buttonClass,
+
+                    selectedRowDeleted
+                        ? 'text-success'
+                        : 'text-danger'
+                )}
+            >
+                {selectedRowDeleted
+                    ? <Undo2 size={14}/>
+                    : <Trash2 size={14}/>}
+
+                {selectedRowDeleted
+                    ? 'Restore'
+                    : 'Delete'}
             </button>
 
             <button
                 type="button"
                 disabled
-                title="Delete record — Phase 4.4"
-                className="rounded p-1.5 text-danger opacity-40"
+                title="Database save — Phase 4.5"
+                className={cn(
+                    buttonClass,
+                    'text-success'
+                )}
             >
-                <Trash2 size={15}/>
+                <Save size={14}/>
+
+                Save
             </button>
 
             <button
                 type="button"
-                disabled
-                title="Save to database — Phase 4.5"
-                className="rounded p-1.5 text-success opacity-40"
-            >
-                <Save size={15}/>
-            </button>
-
-            <button
-                type="button"
-                title="Discard unsaved changes"
+                title="Discard all pending changes"
                 disabled={
                     !hasChanges &&
                     !isEditing
                 }
                 onClick={onDiscard}
-                className="flex h-7 shrink-0 items-center gap-1.5 rounded border border-border px-2 text-xs hover:bg-secondary disabled:opacity-40"
+                className={buttonClass}
             >
                 <Undo2 size={14}/>
 
@@ -131,12 +178,22 @@ export default function DataGridToolbar({
                 <Filter size={15}/>
             </button>
 
-            {hasChanges && (
-                <div className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-warning">
-                    <Pencil size={12}/>
+            {insertCount > 0 && (
+                <span className="shrink-0 text-xs font-medium text-success">
+                    +{insertCount} inserted
+                </span>
+            )}
 
-                    {changeCount} changes · {modifiedRowCount} rows
-                </div>
+            {changeCount > 0 && (
+                <span className="shrink-0 text-xs font-medium text-warning">
+                    {changeCount} edits · {modifiedRowCount} rows
+                </span>
+            )}
+
+            {deleteCount > 0 && (
+                <span className="shrink-0 text-xs font-medium text-danger">
+                    −{deleteCount} deleted
+                </span>
             )}
 
             <div className="ml-auto flex shrink-0 items-center gap-3 text-[11px] text-muted">
@@ -144,7 +201,7 @@ export default function DataGridToolbar({
                     Limit: {pageSize.toLocaleString()}
                 </span>
 
-                {editable ? (
+                {editable || canInsert || canDelete ? (
                     <div className="flex items-center gap-1 text-success">
                         <Pencil size={12}/>
 

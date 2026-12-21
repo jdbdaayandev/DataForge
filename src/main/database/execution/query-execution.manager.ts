@@ -37,6 +37,10 @@ export class QueryExecutionManager {
         return { accepted: true, message: entry.dispatched ? 'Execution connection closed. Server outcome is not confirmed.' : 'Cancellation requested before SQL dispatch.' }
     }
 
+    cancelOwner(ownerId: number): void {
+        this.registry.cancelOwner(ownerId)
+    }
+
     shutdown(): void {
         this.closed = true
         this.registry.cancelAll()

@@ -194,6 +194,20 @@ export class ConnectionManager {
         return connection
     }
 
+    // Main-process-only resolver for dedicated SQL execution.
+    resolveExecutionConfig(connectionId: string, expectedConnectedAt: number): ConnectionConfig {
+        this.ensureAvailable()
+        const connection = this.requireConnection(connectionId)
+        if (!Number.isSafeInteger(expectedConnectedAt) || expectedConnectedAt <= 0 || connection.connectedAt !== expectedConnectedAt) {
+            throw new DatabaseError('NOT_CONNECTED', 'The database session has changed.')
+        }
+        const driver = this.requireDriver(connection)
+        if ((connection.engine !== 'mysql' && connection.engine !== 'mariadb') || !('getExecutionConfig' in driver) || typeof driver.getExecutionConfig !== 'function') {
+            throw new DatabaseError('UNSUPPORTED_OPERATION', 'Dedicated execution is not supported by this driver.')
+        }
+        return (driver as DatabaseDriver & { getExecutionConfig(): ConnectionConfig }).getExecutionConfig()
+    }
+
     private requireDriver(
         connection: ManagedConnection
     ): DatabaseDriver {

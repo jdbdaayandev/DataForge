@@ -114,6 +114,15 @@ export class MySQLDriver implements DatabaseDriver {
 
     private activeConfig: ConnectionConfig | null = null
 
+    // Main process only. Never expose this through IPC.
+    getExecutionConfig(): ConnectionConfig {
+        if (!this.activeConfig || !this.isConnected()) {
+            throw new DatabaseError('NOT_CONNECTED', 'The database session is not active.')
+        }
+        return { ...this.activeConfig, ssl: { ...this.activeConfig.ssl } }
+    }
+
+
     private queryTimeout = DEFAULT_QUERY_TIMEOUT
 
     private queue: Promise<void> = Promise.resolve()

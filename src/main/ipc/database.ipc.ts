@@ -1,3 +1,6 @@
+import { QUERY_EXECUTION_CHANNELS as EXECUTION } from '../../shared/constants/query-execution.channels'
+import { QueryExecutionManager } from '../database/execution/query-execution.manager'
+import type { QueryExecutionOutcome, QueryCancellationResult } from '../../shared/types/query-execution.types'
 import {
     BrowserWindow,
     ipcMain
@@ -50,6 +53,20 @@ import { validateTableSort } from '../database/utils/table-sort.validator'
 const trustedWindows = new WeakSet<BrowserWindow>()
 
 let registered = false
+let executionManager: QueryExecutionManager | null = null
+
+function handleExecution<T>(channel: string, operation: (manager: QueryExecutionManager, owner: number, input: unknown) => T | Promise<T>): void {
+    ipcMain.handle(channel, async (event, input: unknown): Promise<IPCResult<T>> => {
+        try {
+            validateSender(event)
+            const manager = executionManager
+            if (!manager) throw new Error('Execution service is unavailable.')
+            return { success: true, data: await operation(manager, event.sender.id, input) }
+        } catch (error) {
+            return { success: false, error: normalizeDatabaseError(error).toJSON() }
+        }
+    })
+}
 
 let unsubscribeStatus: (() => void) | null = null
 
@@ -62,6 +79,8 @@ export function registerDatabaseWindow(
 ): void {
 
     trustedWindows.add(window)
+    const ownerId = window.webContents.id
+    window.webContents.once('destroyed', () => executionManager?.cancelOwner(ownerId))
 }
 
 function validateSender(
@@ -189,6 +208,9 @@ export function registerDatabaseIPC(): void {
     }
 
     registered = true
+    executionManager = new QueryExecutionManager((id, connectedAt) => connectionManager.resolveExecutionConfig(id, connectedAt))
+    handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => manager.run(owner, input))
+    handleExecution<QueryCancellationResult>(EXECUTION.CANCEL, (manager, owner, input) => manager.cancel(owner, typeof input === 'string' ? input : ''))
 
     // -------------------------------------
     // Connection profiles
@@ -439,6 +461,11 @@ export function unregisterDatabaseIPC(): void {
     if (!registered) {
         return
     }
+
+    executionManager?.shutdown()
+    executionManager = null
+    ipcMain.removeHandler(EXECUTION.RUN)
+    ipcMain.removeHandler(EXECUTION.CANCEL)
 
     const groups = Object.values(CHANNELS)
 

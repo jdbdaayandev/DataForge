@@ -36,6 +36,12 @@ export class QueryExecutionRegistry {
         entry.connection?.destroy()
     }
 
+    cancelOwner(ownerId: number): void {
+        for (const entry of this.active.values()) {
+            if (entry.ownerId === ownerId) this.cancel(entry)
+        }
+    }
+
     cancelAll(): void {
         for (const entry of this.active.values()) this.cancel(entry)
     }

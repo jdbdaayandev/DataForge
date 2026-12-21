@@ -1,3 +1,4 @@
+import type { QueryBatchResult } from '../../shared/types/query-batch.types'
 import { QUERY_EXECUTION_CHANNELS as EXECUTION } from '../../shared/constants/query-execution.channels'
 import { QueryExecutionManager } from '../database/execution/query-execution.manager'
 import type { QueryExecutionOutcome, QueryCancellationResult } from '../../shared/types/query-execution.types'
@@ -210,6 +211,7 @@ export function registerDatabaseIPC(): void {
     registered = true
     executionManager = new QueryExecutionManager((id, connectedAt) => connectionManager.resolveExecutionConfig(id, connectedAt))
     handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => manager.run(owner, input))
+    handleExecution<QueryBatchResult>(EXECUTION.RUN_BATCH, (manager, owner, input) => manager.runBatch(owner, input))
     handleExecution<QueryCancellationResult>(EXECUTION.CANCEL, (manager, owner, input) => manager.cancel(owner, typeof input === 'string' ? input : ''))
 
     // -------------------------------------
@@ -465,6 +467,7 @@ export function unregisterDatabaseIPC(): void {
     executionManager?.shutdown()
     executionManager = null
     ipcMain.removeHandler(EXECUTION.RUN)
+    ipcMain.removeHandler(EXECUTION.RUN_BATCH)
     ipcMain.removeHandler(EXECUTION.CANCEL)
 
     const groups = Object.values(CHANNELS)

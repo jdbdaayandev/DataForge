@@ -7,7 +7,11 @@ interface Props { execution: ReturnType<typeof useQueryExecution>; collapsed: bo
 
 export default function SqlResultsPanel({ execution, collapsed, onToggle }: Props): React.JSX.Element {
     const [section, setSection] = useState<'results' | 'messages'>('results')
-    const outcome = execution.outcome
+    const [selection, setSelection] = useState<{ batch: typeof execution.batch; index: number } | null>(null)
+    const batch = execution.batch
+    const selectedIndex = selection?.batch === batch ? selection?.index ?? 0 : 0
+    const selected = batch?.items[selectedIndex]
+    const outcome = selected?.outcome ?? execution.outcome
     const result = outcome?.status === 'completed' ? outcome.result : null
     return <section className="flex h-full min-h-0 flex-col border-t border-border">
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
@@ -16,8 +20,16 @@ export default function SqlResultsPanel({ execution, collapsed, onToggle }: Prop
             <button type="button" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand results' : 'Collapse results'} onClick={onToggle} className="rounded p-1 text-muted hover:bg-secondary">{collapsed ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}</button>
         </div>
         {!collapsed && <>
+            {batch && !execution.running && <>
+                <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-2 py-1" aria-label="Statement results">
+                    {batch.items.map((item, index) => <button key={index} type="button" aria-pressed={selectedIndex === index} title={item.sql} onClick={() => { setSelection({ batch, index }); setSection('results') }} className={`shrink-0 rounded px-2 py-1 text-xs ${selectedIndex === index ? 'bg-secondary text-foreground' : 'text-muted'}`}>
+                        Result {index + 1} · {item.outcome.status === 'completed' ? `${item.outcome.result.rowCount} rows` : item.outcome.status}
+                    </button>)}
+                </div>
+                <div className="shrink-0 border-b border-border px-3 py-1 text-xs text-muted">{batch.items.filter(item => item.outcome.status === 'completed').length} of {batch.items.length} statements returned successfully · {batch.duration} ms · Successful statements are not necessarily committed.</div>
+            </>}
             {execution.running ? <div role="status" className="flex flex-1 items-center justify-center gap-2 text-xs text-muted"><LoaderCircle size={16} className="animate-spin"/>{execution.message}</div> : !outcome ? <div className="flex flex-1 items-center justify-center text-xs text-muted">No query executed.</div> : result ? <>
-                {section === 'results' && result.columns.length > 0 ? <SqlResultGrid result={result}/> : <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3 text-xs">
+                {section === 'results' && result.columns.length > 0 ? <SqlResultGrid key={selectedIndex} result={result}/> : <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3 text-xs">
                     <p className="flex items-center gap-2 text-success"><CheckCircle size={15}/>Query completed.</p>
                     <p>{result.rowCount} rows returned · {result.affectedRows} affected</p>
                     {result.insertId !== undefined && <p>Insert ID: {result.insertId}</p>}

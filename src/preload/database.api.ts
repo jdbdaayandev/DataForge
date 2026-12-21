@@ -41,6 +41,7 @@ export const databaseAPI: DatabaseAPI = {
     query: {
         execute: (id, sql, options) => ipcRenderer.invoke(CHANNELS.QUERY.EXECUTE, id, sql, options),
         run: request => ipcRenderer.invoke(EXECUTION.RUN, request),
+        runBatch: request => ipcRenderer.invoke(EXECUTION.RUN_BATCH, request),
         cancel: requestId => ipcRenderer.invoke(EXECUTION.CANCEL, requestId)
     },
     transaction: {

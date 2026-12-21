@@ -1,3 +1,4 @@
+import type { QueryBatchResult } from '@shared/types/query-batch.types'
 import { useRef, useState } from 'react'
 import type { QueryExecutionOutcome, QueryExecutionRequest } from '@shared/types/query-execution.types'
 import { useWorkspaceLockStore } from '@/features/workspace/stores/workspace-lock.store'
@@ -8,19 +9,26 @@ export function useQueryExecution(tabId: string) {
     const [running, setRunning] = useState(false)
     const [cancelling, setCancelling] = useState(false)
     const [outcome, setOutcome] = useState<QueryExecutionOutcome | null>(null)
+    const [batch, setBatch] = useState<QueryBatchResult | null>(null)
     const [message, setMessage] = useState('')
     const [elapsed, setElapsed] = useState(0)
-    async function run(input: Omit<QueryExecutionRequest, 'requestId'>) {
+    async function execute(input: Omit<QueryExecutionRequest, 'requestId'>, isBatch: boolean) {
         if (pending.current) return
         const requestId = crypto.randomUUID()
         const token = useWorkspaceLockStore.getState().acquire(tabId, 'saving', 'SQL execution in progress.')
         if (!token) return
         pending.current = requestId
-        setRunning(true); setOutcome(null); setMessage('Executing SQL…'); setElapsed(0)
+        setRunning(true); setOutcome(null); setBatch(null); setMessage('Executing SQL…'); setElapsed(0)
         const start = performance.now()
         try {
-            const response = await window.dataforge.database.query.run({ ...input, requestId })
-            setOutcome(response.success ? response.data : { status: 'outcome-unknown', message: response.error.message })
+            if (isBatch) {
+                const response = await window.dataforge.database.query.runBatch({ ...input, requestId })
+                if (response.success) setBatch(response.data)
+                else setOutcome({ status: 'outcome-unknown', message: response.error.message })
+            } else {
+                const response = await window.dataforge.database.query.run({ ...input, requestId })
+                setOutcome(response.success ? response.data : { status: 'outcome-unknown', message: response.error.message })
+            }
         } catch (error) {
             setOutcome({ status: 'outcome-unknown', message: error instanceof Error ? error.message : 'Execution response lost.' })
         } finally {
@@ -43,5 +51,7 @@ export function useQueryExecution(tabId: string) {
             if (pending.current === id) setCancelling(false)
         }
     }
-    return { running, cancelling, outcome, message, elapsed, run, cancel }
+    const run = (input: Omit<QueryExecutionRequest, 'requestId'>) => execute(input, false)
+    const runBatch = (input: Omit<QueryExecutionRequest, 'requestId'>) => execute(input, true)
+    return { running, cancelling, outcome, batch, message, elapsed, run, runBatch, cancel }
 }

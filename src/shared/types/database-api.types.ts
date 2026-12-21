@@ -1,3 +1,4 @@
+import type { QueryBatchResult } from './query-batch.types'
 import type { ConnectionInfo, ConnectionProfile, ConnectionTestResult, DatabaseInfo, SchemaInfo, TableInfo, TableReference, TableStructure, TableDataResult, PaginationOptions, QueryOptions, QueryResult, DatabaseErrorInfo } from './database.types'
 import type { CreateConnectionInput, UpdateConnectionInput, ConnectionCredentials, CredentialStorageStatus } from './connection-profile.types'
 import type { MutationAPI } from './mutation-api.types'
@@ -43,6 +44,7 @@ export interface DatabaseAPI {
     query: {
         execute(connectionId: string, sql: string, options?: QueryOptions): Promise<IPCResult<QueryResult>>
         run(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
+        runBatch(request: QueryExecutionRequest): Promise<IPCResult<QueryBatchResult>>
         cancel(requestId: string): Promise<IPCResult<QueryCancellationResult>>
     }
     transaction: {

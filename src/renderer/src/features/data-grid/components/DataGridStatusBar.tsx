@@ -1,7 +1,9 @@
 import {
     Rows3,
     Columns3,
-    Clock3
+    Clock3,
+    MousePointer2,
+    AlertTriangle
 } from 'lucide-react'
 
 import type {
@@ -25,37 +27,53 @@ export default function DataGridStatusBar({
     const columnCount =
         result?.columns.length ?? 0
 
+    const selectedRowNumber =
+        result && selectedRow !== null
+            ? (
+                (result.page - 1) *
+                result.pageSize +
+                selectedRow +
+                1
+            )
+            : null
+
     return (
-        <div className="flex h-8 shrink-0 items-center gap-3 overflow-x-auto border-t border-border bg-surface px-3 text-[11px] text-muted">
+        <div className="flex h-7 shrink-0 items-center gap-3 overflow-x-auto border-t border-border bg-surface px-3 text-[11px] text-muted">
+
             <div className="flex shrink-0 items-center gap-1.5">
-                <Rows3 size={13}/>
+                <Rows3 size={12}/>
 
                 {isLoading
                     ? 'Loading records...'
                     : `${rowCount.toLocaleString()} loaded records`}
             </div>
 
-            <div className="h-4 w-px shrink-0 bg-border"/>
+            <div className="h-3.5 w-px shrink-0 bg-border"/>
 
             <div className="flex shrink-0 items-center gap-1.5">
-                <Columns3 size={13}/>
+                <Columns3 size={12}/>
 
                 {columnCount.toLocaleString()} columns
             </div>
 
-            {selectedRow !== null && result && (
+            {selectedRowNumber !== null && (
                 <>
-                    <div className="h-4 w-px shrink-0 bg-border"/>
+                    <div className="h-3.5 w-px shrink-0 bg-border"/>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <MousePointer2 size={12}/>
+
+                        Row {selectedRowNumber.toLocaleString()} selected
+                    </div>
+                </>
+            )}
+
+            {result?.totalRows !== undefined && (
+                <>
+                    <div className="h-3.5 w-px shrink-0 bg-border"/>
 
                     <span className="shrink-0">
-                        Row {
-                            (
-                                (result.page - 1) *
-                                result.pageSize +
-                                selectedRow +
-                                1
-                            ).toLocaleString()
-                        } selected
+                        {result.totalRows.toLocaleString()} total records
                     </span>
                 </>
             )}
@@ -63,13 +81,22 @@ export default function DataGridStatusBar({
             {result && (
                 <>
                     <span className="ml-auto shrink-0">
-                        Page {result.page}
+                        {result.hasNextPage
+                            ? 'More records available'
+                            : rowCount > 0
+                                ? 'End of results'
+                                : 'No records on this page'}
                     </span>
 
-                    {result.hasNextPage && (
-                        <span className="shrink-0 text-primary">
-                            More records available
-                        </span>
+                    {result.warnings.length > 0 && (
+                        <div
+                            title={result.warnings.join('\n')}
+                            className="flex shrink-0 items-center gap-1 text-warning"
+                        >
+                            <AlertTriangle size={12}/>
+
+                            {result.warnings.length} warnings
+                        </div>
                     )}
 
                     <div className="flex shrink-0 items-center gap-1.5">

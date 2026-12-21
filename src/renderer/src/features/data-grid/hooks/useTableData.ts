@@ -33,6 +33,12 @@ interface TableDataState {
     error: string | null
 }
 
+interface PaginationState {
+    contextKey: string
+    page: number
+    pageSize: number
+}
+
 export function useTableData(
     node: ExplorerNode,
     enabled = true
@@ -58,7 +64,7 @@ export function useTableData(
         state => state.preferences.dataGrid.pageSize
     )
 
-    const pageSize = normalizePageSize(
+    const defaultPageSize = normalizePageSize(
         preferredPageSize
     )
 
@@ -66,6 +72,33 @@ export function useTableData(
         session?.status === 'connected'
 
     const connectedAt = session?.connectedAt
+
+    const contextKey = JSON.stringify([
+        connectionId,
+        databaseName,
+        schemaName,
+        tableName,
+        connectedAt,
+        defaultPageSize
+    ])
+
+    const [pagination, setPagination] =
+        useState<PaginationState>({
+            contextKey,
+            page: 1,
+            pageSize: defaultPageSize
+        })
+
+    const currentPagination =
+        pagination.contextKey === contextKey
+            ? pagination
+            : {
+                contextKey,
+                page: 1,
+                pageSize: defaultPageSize
+            }
+
+    const { page, pageSize } = currentPagination
 
     const [revision, setRevision] = useState(0)
 
@@ -90,11 +123,8 @@ export function useTableData(
     )
 
     const requestKey = JSON.stringify([
-        connectionId,
-        databaseName,
-        schemaName,
-        tableName,
-        connectedAt,
+        contextKey,
+        page,
         pageSize,
         revision
     ])
@@ -132,7 +162,7 @@ export function useTableData(
                         id,
                         table,
                         {
-                            page: 1,
+                            page,
                             pageSize
                         }
                     )
@@ -174,39 +204,141 @@ export function useTableData(
         databaseName,
         schemaName,
         tableName,
-        connectedAt,
+        page,
         pageSize,
         requestKey
     ])
-
-    const refresh = useCallback(() => {
-        setRevision(previous => previous + 1)
-    }, [])
 
     const isCurrent =
         canLoad &&
         state.requestKey === requestKey
 
+    const result = isCurrent
+        ? state.result
+        : null
+
+    const isLoading =
+        canLoad &&
+        (
+            !isCurrent ||
+            state.isLoading
+        )
+
+    const error = isCurrent
+        ? state.error
+        : null
+
+    const canGoPrevious =
+        canLoad &&
+        !isLoading &&
+        page > 1
+
+    const canGoNext =
+        canLoad &&
+        !isLoading &&
+        result?.hasNextPage === true
+
+    const refresh = useCallback(() => {
+        setRevision(previous => previous + 1)
+    }, [])
+
+    const goToPage = useCallback(
+        (targetPage: number): void => {
+            if (
+                !canLoad ||
+                isLoading ||
+                !Number.isSafeInteger(targetPage) ||
+                targetPage < 1
+            ) {
+                return
+            }
+
+            const offset =
+                (targetPage - 1) * pageSize
+
+            if (!Number.isSafeInteger(offset)) {
+                return
+            }
+
+            setPagination({
+                contextKey,
+                page: targetPage,
+                pageSize
+            })
+        },
+        [
+            canLoad,
+            isLoading,
+            contextKey,
+            pageSize
+        ]
+    )
+
+    const firstPage = useCallback(() => {
+        if (canGoPrevious) {
+            goToPage(1)
+        }
+    }, [canGoPrevious, goToPage])
+
+    const previousPage = useCallback(() => {
+        if (canGoPrevious) {
+            goToPage(page - 1)
+        }
+    }, [
+        canGoPrevious,
+        goToPage,
+        page
+    ])
+
+    const nextPage = useCallback(() => {
+        if (canGoNext) {
+            goToPage(page + 1)
+        }
+    }, [
+        canGoNext,
+        goToPage,
+        page
+    ])
+
+    const changePageSize = useCallback(
+        (size: number): void => {
+            if (!canLoad || isLoading) {
+                return
+            }
+
+            setPagination({
+                contextKey,
+                page: 1,
+                pageSize: normalizePageSize(size)
+            })
+        },
+        [
+            canLoad,
+            isLoading,
+            contextKey
+        ]
+    )
+
     return {
-        result: isCurrent
-            ? state.result
-            : null,
-
-        isLoading:
-            canLoad &&
-            (
-                !isCurrent ||
-                state.isLoading
-            ),
-
-        error: isCurrent
-            ? state.error
-            : null,
-
+        result,
+        isLoading,
+        error,
         isConnected,
         isPending,
+
+        page,
         pageSize,
+
+        canGoPrevious,
+        canGoNext,
+
         requestKey,
-        refresh
+
+        refresh,
+        goToPage,
+        firstPage,
+        previousPage,
+        nextPage,
+        changePageSize
     }
 }

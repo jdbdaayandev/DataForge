@@ -32,6 +32,9 @@ import DataGridToolbar
 import DataGridStatusBar
     from '@/features/data-grid/components/DataGridStatusBar'
 
+import DataGridPagination
+    from '@/features/data-grid/components/DataGridPagination'
+
 interface TableDataPanelProps {
     node: ExplorerNode
 }
@@ -50,9 +53,21 @@ export default function TableDataPanel({
         error,
         isConnected,
         isPending,
+
+        page,
         pageSize,
+
+        canGoPrevious,
+        canGoNext,
+
         requestKey,
-        refresh
+
+        refresh,
+        goToPage,
+        firstPage,
+        previousPage,
+        nextPage,
+        changePageSize
     } = useTableData(node)
 
     const density = usePreferencesStore(
@@ -87,8 +102,38 @@ export default function TableDataPanel({
         })
     }
 
+    function handleFirstPage(): void {
+        setSelection(null)
+        firstPage()
+    }
+
+    function handlePreviousPage(): void {
+        setSelection(null)
+        previousPage()
+    }
+
+    function handleNextPage(): void {
+        setSelection(null)
+        nextPage()
+    }
+
+    function handleGoToPage(
+        targetPage: number
+    ): void {
+        setSelection(null)
+        goToPage(targetPage)
+    }
+
+    function handlePageSizeChange(
+        size: number
+    ): void {
+        setSelection(null)
+        changePageSize(size)
+    }
+
     return (
         <section className="flex h-full min-h-0 flex-col">
+
             {/* Toolbar */}
 
             <DataGridToolbar
@@ -149,7 +194,7 @@ export default function TableDataPanel({
                             className="animate-spin text-primary"
                         />
 
-                        Loading table records...
+                        Loading page {page.toLocaleString()}...
                     </div>
                 ) : error ? (
                     <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
@@ -166,28 +211,63 @@ export default function TableDataPanel({
                             {error}
                         </p>
 
-                        <button
-                            type="button"
-                            onClick={handleRefresh}
-                            className="rounded border border-border px-4 py-2 text-xs hover:bg-secondary"
-                        >
-                            Retry
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleRefresh}
+                                className="rounded border border-border px-4 py-2 text-xs hover:bg-secondary"
+                            >
+                                Retry
+                            </button>
+
+                            {page > 1 && (
+                                <button
+                                    type="button"
+                                    onClick={handleFirstPage}
+                                    className="rounded border border-border px-4 py-2 text-xs hover:bg-secondary"
+                                >
+                                    First page
+                                </button>
+                            )}
+                        </div>
                     </div>
                 ) : result ? (
-                    <DataGrid
-                        key={requestKey}
-                        columns={result.columns}
-                        rows={result.rows}
-                        density={density}
-                        showRowNumbers={showRowNumbers}
-                        rowOffset={
-                            (result.page - 1) *
-                            result.pageSize
-                        }
-                        selectedRow={selectedRow}
-                        onRowSelect={handleRowSelect}
-                    />
+                    result.rows.length === 0 &&
+                    page > 1 ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted">
+                            <Table2 size={32}/>
+
+                            <h3 className="font-semibold text-foreground">
+                                No records on this page
+                            </h3>
+
+                            <p className="text-center text-xs">
+                                The requested page may be beyond the available records.
+                            </p>
+
+                            <button
+                                type="button"
+                                onClick={handleFirstPage}
+                                className="rounded border border-border px-4 py-2 text-xs hover:bg-secondary"
+                            >
+                                Return to first page
+                            </button>
+                        </div>
+                    ) : (
+                        <DataGrid
+                            key={requestKey}
+                            columns={result.columns}
+                            rows={result.rows}
+                            density={density}
+                            showRowNumbers={showRowNumbers}
+                            rowOffset={
+                                (result.page - 1) *
+                                result.pageSize
+                            }
+                            selectedRow={selectedRow}
+                            onRowSelect={handleRowSelect}
+                        />
+                    )
                 ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-3 text-muted">
                         <Table2 size={32}/>
@@ -196,6 +276,25 @@ export default function TableDataPanel({
                     </div>
                 )}
             </div>
+
+            {/* Pagination */}
+
+            <DataGridPagination
+                key={requestKey}
+                result={result}
+                page={page}
+                pageSize={pageSize}
+                isLoading={isLoading}
+                isConnected={isConnected}
+                isPending={isPending}
+                canGoPrevious={canGoPrevious}
+                canGoNext={canGoNext}
+                onFirstPage={handleFirstPage}
+                onPreviousPage={handlePreviousPage}
+                onNextPage={handleNextPage}
+                onGoToPage={handleGoToPage}
+                onPageSizeChange={handlePageSizeChange}
+            />
 
             {/* Grid Status */}
 

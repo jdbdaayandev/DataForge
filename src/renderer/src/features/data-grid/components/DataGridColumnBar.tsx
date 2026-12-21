@@ -3,13 +3,14 @@ import { ArrowUp, ArrowDown, Columns3 } from 'lucide-react'
 import type { ColumnLayout } from '../stores/column-layout.store'
 
 interface Props {
+    expanded?: boolean
     layout: ColumnLayout
     disabled?: boolean
     onChange: (layout: ColumnLayout) => void
     onReset: () => void
 }
 
-export default function DataGridColumnBar({ layout, disabled, onChange, onReset }: Props) {
+export default function DataGridColumnBar({ layout, disabled, onChange, onReset, expanded }: Props) {
     const [open, setOpen] = useState(false)
     const visible = layout.order.length - layout.hidden.length
     function move(index: number, offset: number): void {
@@ -28,11 +29,11 @@ export default function DataGridColumnBar({ layout, disabled, onChange, onReset 
     }
     return (
         <div className="border-b border-border text-xs">
-            <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
+            {expanded === undefined && <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
                 className="flex items-center gap-2 px-3 py-2 hover:bg-secondary">
                 <Columns3 size={14}/> Columns ({visible}/{layout.order.length})
-            </button>
-            {open && <div className="max-h-64 overflow-auto border-t border-border p-2">
+            </button>}
+            {(expanded ?? open) && <div className="max-h-64 overflow-auto border-t border-border p-2">
                 {layout.order.map((name, index) => (
                     <div key={name} className="flex items-center gap-2 px-2 py-1">
                         <label className="flex min-w-0 flex-1 items-center gap-2">

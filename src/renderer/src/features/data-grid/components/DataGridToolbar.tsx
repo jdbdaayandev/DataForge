@@ -1,6 +1,9 @@
 import {
     AlertTriangle,
     Filter,
+    ArrowUpDown,
+    Columns3,
+    Clipboard,
     LoaderCircle,
     Plus,
     RefreshCw,
@@ -14,7 +17,16 @@ import type {
     LucideIcon
 } from 'lucide-react'
 
+export type GridPanel = 'filter' | 'sort' | 'columns' | 'clipboard'
+
 interface DataGridToolbarProps {
+    activePanel?: GridPanel | null
+    onTogglePanel?: (panel: GridPanel) => void
+    filterCount?: number
+    sortCount?: number
+    panelsDisabled?: boolean
+    columnsAvailable?: boolean
+    clipboardAvailable?: boolean
 
     isLoading: boolean
 
@@ -91,6 +103,7 @@ interface ToolbarButtonProps {
 
     variant?: 'default' | 'primary' | 'danger'
 
+    expanded?: boolean
     onClick?: () => void
 }
 
@@ -107,6 +120,7 @@ function ToolbarButton({
     loading = false,
 
     variant = 'default',
+    expanded,
 
     onClick
 
@@ -143,6 +157,7 @@ function ToolbarButton({
             aria-label={label}
 
             aria-busy={loading}
+            aria-expanded={expanded}
 
             disabled={disabled || loading}
 
@@ -164,6 +179,7 @@ function ToolbarButton({
                 disabled:cursor-not-allowed
                 disabled:opacity-40
                 ${variantClass}
+                ${expanded ? "bg-secondary text-primary" : ""}
             `}
         >
 
@@ -220,6 +236,13 @@ function ToolbarSeparator() {
 // =========================================
 
 function DataGridToolbar({
+    activePanel = null,
+    onTogglePanel,
+    filterCount = 0,
+    sortCount = 0,
+    panelsDisabled = false,
+    columnsAvailable = true,
+    clipboardAvailable = true,
 
     isLoading,
 
@@ -303,6 +326,7 @@ function DataGridToolbar({
 
     const refreshDisabled =
 
+        requiresVerification ||
         busy ||
 
         isEditing ||
@@ -337,6 +361,7 @@ function DataGridToolbar({
 
     const discardDisabled =
 
+        requiresVerification ||
         isSaving ||
 
         (!hasChanges && !isEditing) ||
@@ -552,19 +577,17 @@ function DataGridToolbar({
 
                 <ToolbarSeparator />
 
-                {/* Filter — upcoming phase */}
-
-                <ToolbarButton
-
-                    icon={Filter}
-
-                    label="Filter"
-
-                    title="Filtering will be available in a future update."
-
-                    disabled
-
-                />
+                {onTogglePanel && ([
+                    { id: 'filter', icon: Filter, label: `Filter${filterCount ? ` (${filterCount})` : ''}`, available: true },
+                    { id: 'sort', icon: ArrowUpDown, label: `Sort${sortCount ? ` (${sortCount})` : ''}`, available: true },
+                    { id: 'columns', icon: Columns3, label: 'Columns', available: columnsAvailable },
+                    { id: 'clipboard', icon: Clipboard, label: 'Clipboard', available: clipboardAvailable }
+                ] as const).map(item => (
+                    <ToolbarButton key={item.id} icon={item.icon} label={item.label}
+                        expanded={activePanel === item.id}
+                        disabled={activePanel !== item.id && (panelsDisabled || !item.available)}
+                        onClick={() => onTogglePanel(item.id)} />
+                ))}
 
                 <div className="flex-1" />
 

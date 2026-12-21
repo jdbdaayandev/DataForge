@@ -1,4 +1,5 @@
 import {
+    useCallback,
     useEffect,
     useMemo,
     useRef,
@@ -77,6 +78,7 @@ import { resolveColumnLayout, useColumnLayoutStore } from '../stores/column-layo
 import type { ColumnLayout } from '../stores/column-layout.store'
 
 type LayoutGridProps = DataGridProps & {
+    activePanel?: import('./DataGridToolbar').GridPanel | null
     sqlTarget?: SqlClipboardTarget
     columnLayoutKey?: string
     columnLayoutDisabled?: boolean
@@ -84,6 +86,9 @@ type LayoutGridProps = DataGridProps & {
 }
 
 const EMPTY_SIZING: ColumnSizingState = {}
+const EMPTY_METADATA: NonNullable<DataGridProps['columnMetadata']> = []
+const EMPTY_CHANGES: NonNullable<DataGridProps['changes']> = {}
+const coreRowModel = getCoreRowModel<DataGridRow>()
 
 export default function DataGrid({
     columns,
@@ -97,9 +102,9 @@ export default function DataGrid({
     onRowSelect,
 
     editable = false,
-    columnMetadata = [],
+    columnMetadata = EMPTY_METADATA,
 
-    changes = {},
+    changes = EMPTY_CHANGES,
     editingCell = null,
 
     canEditCell,
@@ -107,6 +112,7 @@ export default function DataGrid({
     onCommitEdit,
     onCancelEdit,
     sqlTarget,
+    activePanel,
     columnLayoutKey,
     columnLayoutDisabled = false,
     canChangeColumnLayout
@@ -144,7 +150,10 @@ export default function DataGrid({
         [layoutEnabled, columnLayout, originalIndexes, columns])
     const [clipboardCell, setClipboardCell] = useState<{ rowIndex: number; columnIndex: number } | null>(null)
     const clipboardNames = useMemo(() => visibleIndexes.map(index => columns[index].name), [visibleIndexes, columns])
-    const clipboardRows = useMemo(() => rows.map(row => visibleIndexes.map(index => row[index])), [rows, visibleIndexes])
+    const getClipboardRow = useCallback((index: number) => {
+        const row = rows[index]
+        return row ? visibleIndexes.map(column => row[column]) : undefined
+    }, [rows, visibleIndexes])
     const clipboardColumn = clipboardCell ? visibleIndexes.indexOf(clipboardCell.columnIndex) : -1
     const selectedClipboardCell = clipboardCell && clipboardCell.rowIndex === selectedRow && clipboardColumn >= 0
         ? { rowIndex: clipboardCell.rowIndex, columnIndex: clipboardColumn } : null
@@ -177,7 +186,7 @@ export default function DataGrid({
         const menu = copyMenu
         setCopyMenu(null)
         if (!menu || layoutLocked || (canChangeColumnLayout && !canChangeColumnLayout())) return
-        const row = clipboardRows[menu.row]
+        const row = getClipboardRow(menu.row)
         const value = rows[menu.row]?.[menu.column]
         if (!row || value === undefined) return
         try {
@@ -269,11 +278,11 @@ export default function DataGrid({
 
         columns: columnDefinitions,
 
-        getCoreRowModel: getCoreRowModel(),
+        getCoreRowModel: coreRowModel,
 
         enableColumnResizing: true,
 
-        columnResizeMode: 'onChange',
+        columnResizeMode: 'onEnd',
 
         columnResizeDirection: 'ltr',
 
@@ -453,8 +462,9 @@ export default function DataGrid({
     return (
         <div className="flex h-full min-h-0 flex-col">
 
-            {layoutEnabled && (
+            {layoutEnabled && (activePanel === undefined || activePanel === 'columns') && (
                 <DataGridColumnBar
+                    expanded={activePanel === undefined ? undefined : true}
                     layout={columnLayout}
                     disabled={layoutLocked || Boolean(resizingColumn)}
                     onChange={updateLayout}
@@ -462,14 +472,15 @@ export default function DataGrid({
                 />
             )}
 
-            <DataGridClipboardBar
+            {(activePanel === undefined || activePanel === 'clipboard') && <DataGridClipboardBar
                 sqlTarget={sqlTarget}
                 names={clipboardNames}
-                rows={clipboardRows}
+                rowCount={rows.length}
+                getRow={getClipboardRow}
                 selectedRow={selectedRow}
                 selectedCell={selectedClipboardCell}
                 disabled={layoutLocked}
-            />
+            />}
 
             {copyStatus && <div role="status" className="px-3 py-1 text-xs text-muted">{copyStatus}</div>}
             {copyMenu && !layoutLocked && <div role="group" aria-label="Clipboard actions"

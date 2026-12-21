@@ -76,6 +76,8 @@ import type { TableFilter } from '@shared/types/table-filter.types'
 import DataGridSortBar from '@/features/data-grid/components/DataGridSortBar'
 import type { TableSortColumn } from '@shared/types/table-sort.types'
 
+import type { GridPanel } from '@/features/data-grid/components/DataGridToolbar'
+
 import DataGridToolbar
     from '@/features/data-grid/components/DataGridToolbar'
 
@@ -147,6 +149,7 @@ export default function TableDataPanel({
     onDirtyChange
 }: TableDataPanelProps): React.JSX.Element {
     const gridScopeId = useId()
+    const [activePanel, setActivePanel] = useState<GridPanel | null>(null)
 
     const {
         result,
@@ -979,6 +982,13 @@ export default function TableDataPanel({
             {/* Toolbar */}
 
             <DataGridToolbar
+                activePanel={activePanel}
+                onTogglePanel={panel => setActivePanel(current => current === panel ? null : panel)}
+                filterCount={filter.conditions.length}
+                sortCount={sort.length}
+                panelsDisabled={sortingDisabled}
+                columnsAvailable={Boolean(result && connectionId && tableReference && result.columns.length && new Set(result.columns.map(column => column.name)).size === result.columns.length)}
+                clipboardAvailable={Boolean(result)}
                 isLoading={isLoading}
                 isConnected={isConnected}
                 isPending={isPending}
@@ -1033,20 +1043,21 @@ export default function TableDataPanel({
                 onDelete={handleDelete}
             />
 
-            <DataGridSortBar
+            {activePanel === 'sort' && <DataGridSortBar
                 columns={result?.columns ?? []}
                 sort={sort}
                 disabled={sortingDisabled}
                 onChange={handleSort}
-            />
+            />}
 
-            <DataGridFilterBar
+            {activePanel === 'filter' && <DataGridFilterBar
+                onClose={() => setActivePanel(null)}
                 key={JSON.stringify([connectionId, databaseName, tableName, loadedConnectedAt])}
                 columns={result?.columns ?? []}
                 filter={filter}
                 disabled={sortingDisabled}
                 onChange={handleFilter}
-            />
+            />}
 
             {(saveError || (save.status === 'success' && save.error)) && (
                 <div role="alert" className="border-b border-border p-2 text-xs text-danger">
@@ -1198,6 +1209,7 @@ export default function TableDataPanel({
                         </div>
                     ) : (
                         <DataGrid
+                            activePanel={activePanel}
                             key={requestKey}
                             sqlTarget={tableReference ?? undefined}
                             columnLayoutKey={connectionId && tableReference

@@ -12,17 +12,40 @@ function spreadsheetText(value: string): string {
     return /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value) ? "'" + value : value
 }
 
+const MAX_CLIPBOARD_BYTES = 16 * 1024 * 1024
+
+function boundedText() {
+    const parts: string[] = []
+    const encoder = new TextEncoder()
+    let bytes = 0
+    return {
+        append(part: string): void {
+            if (part.length > MAX_CLIPBOARD_BYTES - bytes) throw new Error('Clipboard exceeds 16 MiB.')
+            bytes += encoder.encode(part).length
+            if (bytes > MAX_CLIPBOARD_BYTES) throw new Error('Clipboard exceeds 16 MiB.')
+            parts.push(part)
+        },
+        finish: (): string => parts.join('')
+    }
+}
+
 export function serializeRecords(
-    names: string[], rows: DatabaseValue[][],
+    names: string[], rows: Iterable<DatabaseValue[]>,
     format: ClipboardFormat, headers = true
 ): string {
+    const output = boundedText()
     if (format === 'json') {
-        if (new Set(names).size !== names.length) {
-            throw new Error('JSON requires unique column names.')
+        if (new Set(names).size !== names.length) throw new Error('JSON requires unique column names.')
+        output.append('[')
+        let first = true
+        for (const row of rows) {
+            if (row.length !== names.length) throw new Error('Record shape does not match columns.')
+            if (!first) output.append(',')
+            output.append('\n  ' + JSON.stringify(Object.fromEntries(names.map((name, index) => [name, row[index]]))))
+            first = false
         }
-        return JSON.stringify(rows.map(row => Object.fromEntries(
-            names.map((name, index) => [name, row[index]])
-        )), null, 2)
+        output.append(first ? ']' : '\n]')
+        return output.finish()
     }
     const delimiter = format === 'csv' ? ',' : '\t'
     const escape = (value: string): string => {
@@ -30,9 +53,21 @@ export function serializeRecords(
         return safe.includes(delimiter) || /["\r\n]/.test(safe)
             ? '"' + safe.replace(/"/g, '""') + '"' : safe
     }
-    const lines = rows.map(row => row.map(value => escape(cellText(value))).join(delimiter))
-    if (headers) lines.unshift(names.map(escape).join(delimiter))
-    return lines.join('\r\n')
+    let first = true
+    const appendRow = (values: string[]): void => {
+        if (!first) output.append('\r\n')
+        values.forEach((value, index) => {
+            if (index) output.append(delimiter)
+            output.append(escape(value))
+        })
+        first = false
+    }
+    if (headers) appendRow(names)
+    for (const row of rows) {
+        if (row.length !== names.length) throw new Error('Record shape does not match columns.')
+        appendRow(row.map(cellText))
+    }
+    return output.finish()
 }
 
 export async function writeClipboard(text: string): Promise<void> {
@@ -69,8 +104,8 @@ function sqlValue(value: DatabaseValue): string {
     return `CONVERT(X'${hex}' USING utf8mb4)`
 }
 
-export function serializeSqlInserts(target: SqlClipboardTarget, names: string[], rows: DatabaseValue[][]): string {
-    if (!names.length || new Set(names).size !== names.length || !rows.length) throw new Error('SQL copy requires records and unique columns.')
+export function serializeSqlInserts(target: SqlClipboardTarget, names: string[], rows: Iterable<DatabaseValue[]>): string {
+    if (!names.length || new Set(names).size !== names.length) throw new Error('SQL copy requires records and unique columns.')
     if (target.schemaName && target.schemaName !== target.databaseName) throw new Error('Unsupported MySQL schema.')
     const table = `${quoteIdentifier(target.databaseName)}.${quoteIdentifier(target.tableName)}`
     const prefix = `INSERT INTO ${table} (${names.map(quoteIdentifier).join(', ')}) VALUES (`
@@ -84,5 +119,6 @@ export function serializeSqlInserts(target: SqlClipboardTarget, names: string[],
         if (size > 16 * 1024 * 1024) throw new Error('SQL clipboard exceeds 16 MiB.')
         statements.push(statement)
     }
+    if (!statements.length) throw new Error('SQL copy requires records.')
     return statements.join('\n')
 }

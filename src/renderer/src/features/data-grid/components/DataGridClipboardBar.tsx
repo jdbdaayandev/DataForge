@@ -6,33 +6,42 @@ import type { ClipboardFormat, SqlClipboardTarget } from '../utils/clipboard.uti
 
 interface Props {
     names: string[]
-    rows: DatabaseValue[][]
+    rowCount: number
+    getRow: (index: number) => DatabaseValue[] | undefined
     selectedRow: number | null
     selectedCell: { rowIndex: number; columnIndex: number } | null
     disabled?: boolean
     sqlTarget?: SqlClipboardTarget
 }
 
-export default function DataGridClipboardBar({ names, rows, selectedRow, selectedCell, disabled, sqlTarget }: Props): React.JSX.Element {
+export default function DataGridClipboardBar({ names, rowCount, getRow, selectedRow, selectedCell, disabled, sqlTarget }: Props): React.JSX.Element {
     const [scope, setScope] = useState('row')
     const [format, setFormat] = useState<ClipboardFormat | 'sql'>('tsv')
     const [headers, setHeaders] = useState(true)
     const [busy, setBusy] = useState(false)
     const [status, setStatus] = useState('')
-    const row = selectedRow === null ? undefined : rows[selectedRow]
-    const cell = selectedCell ? rows[selectedCell.rowIndex]?.[selectedCell.columnIndex] : undefined
+    const row = selectedRow === null ? undefined : getRow(selectedRow)
+    const cell = selectedCell ? getRow(selectedCell.rowIndex)?.[selectedCell.columnIndex] : undefined
     const unavailable = disabled || busy || names.length === 0 ||
         (scope === 'row' && !row) || (scope === 'cell' && cell === undefined) ||
-        (scope === 'page' && rows.length === 0) || (format === 'sql' && !sqlTarget && (scope === 'row' || scope === 'page'))
+        (scope === 'page' && rowCount === 0) || (format === 'sql' && !sqlTarget && (scope === 'row' || scope === 'page'))
     async function copy(): Promise<void> {
         if (unavailable) return
         setBusy(true)
         setStatus('')
         try {
+            function* records(): Generator<DatabaseValue[]> {
+                if (scope === 'row' && row) { yield row; return }
+                for (let index = 0; index < rowCount; index++) {
+                    const record = getRow(index)
+                    if (!record) throw new Error('Record is unavailable.')
+                    yield record
+                }
+            }
             const text = scope === 'cell' && cell !== undefined ? cellText(cell)
                 : scope === 'columns' ? serializeRecords(names, [], 'csv')
-                : format === 'sql' && sqlTarget ? serializeSqlInserts(sqlTarget, names, scope === 'row' && row ? [row] : rows)
-                : serializeRecords(names, scope === 'row' && row ? [row] : rows, format === 'sql' ? 'tsv' : format, headers)
+                : format === 'sql' && sqlTarget ? serializeSqlInserts(sqlTarget, names, records())
+                : serializeRecords(names, records(), format === 'sql' ? 'tsv' : format, headers)
             await writeClipboard(text)
             setStatus('Copied to clipboard')
         } catch (error) {

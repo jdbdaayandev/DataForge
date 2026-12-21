@@ -16,24 +16,120 @@ import type {
     ConnectionMetadata
 } from '../stores/metadata.store'
 
-function createId(...parts: string[]): string {
+import {
+    getStructureKey
+} from '../stores/structure.store'
 
-    return JSON.stringify(parts)
-}
+import type {
+    StructureEntry
+} from '../stores/structure.store'
 
 function createTableNode(
     connection: ConnectionProfile,
-    table: TableInfo
+    table: TableInfo,
+    structures: Record<string, StructureEntry>
 ): ExplorerNode {
+
+    const id = JSON.stringify([
+
+        connection.id,
+
+        table.databaseName,
+
+        table.type,
+
+        table.name
+    ])
+
+    const structureKey =
+        getStructureKey(
+            connection.id,
+            {
+
+                databaseName: table.databaseName,
+
+                schemaName: table.schemaName,
+
+                tableName: table.name
+            }
+        )
+
+    const entry =
+        structures[structureKey]
+
+    const columns =
+        entry?.data?.columns ?? []
+
+    const columnNodes: ExplorerNode[] =
+        [...columns]
+
+            .sort(
+                (a, b) =>
+                    a.ordinalPosition -
+                    b.ordinalPosition
+            )
+
+            .map(column => ({
+
+                id: JSON.stringify([
+                    id,
+                    'column',
+                    column.name
+                ]),
+
+                name: column.name,
+
+                type: 'column',
+
+                engine: connection.engine,
+
+                connectionId: connection.id,
+
+                databaseName: table.databaseName,
+
+                schemaName: table.schemaName,
+
+                tableName: table.name,
+
+                column
+            }))
+
+    const children: ExplorerNode[] =
+        entry?.isLoaded
+            ? [
+
+                {
+
+                    id: JSON.stringify([
+                        id,
+                        'columns'
+                    ]),
+
+                    name:
+                        `Columns (${columns.length})`,
+
+                    type: 'folder',
+
+                    folderType: 'columns',
+
+                    connectionId: connection.id,
+
+                    databaseName: table.databaseName,
+
+                    schemaName: table.schemaName,
+
+                    tableName: table.name,
+
+                    isLoaded: true,
+
+                    children: columnNodes
+                }
+            ]
+            : []
 
     return {
 
-        id: createId(
-            connection.id,
-            table.databaseName,
-            table.type,
-            table.name
-        ),
+        id,
 
         name: table.name,
 
@@ -45,93 +141,127 @@ function createTableNode(
 
         databaseName: table.databaseName,
 
-        schemaName: table.schemaName
+        schemaName: table.schemaName,
+
+        tableName: table.name,
+
+        isLoading:
+            entry?.isLoading ?? false,
+
+        isLoaded:
+            entry?.isLoaded ?? false,
+
+        error:
+            entry?.error ?? undefined,
+
+        children
     }
 }
 
 function createDatabaseNode(
     connection: ConnectionProfile,
     database: DatabaseInfo,
-    metadata?: ConnectionMetadata
+    metadata: ConnectionMetadata | undefined,
+    structures: Record<string, StructureEntry>
 ): ExplorerNode {
 
-    const entry =
-        metadata?.tables[database.name]
+    const id = JSON.stringify([
 
-    const objects = entry?.data ?? []
-
-    const tables = objects.filter(
-        object => object.type === 'table'
-    )
-
-    const views = objects.filter(
-        object => object.type === 'view'
-    )
-
-    const loaded = entry?.isLoaded ?? false
-
-    const databaseId = createId(
         connection.id,
+
         'database',
+
         database.name
-    )
+    ])
 
-    const children: ExplorerNode[] = loaded
-        ? [
+    const entry =
+        metadata &&
+        Object.hasOwn(
+            metadata.tables,
+            database.name
+        )
+            ? metadata.tables[database.name]
+            : undefined
 
-            {
-                id: createId(
-                    databaseId,
-                    'tables'
-                ),
+    const tables =
+        entry?.data.filter(
+            table => table.type === 'table'
+        ) ?? []
 
-                name: `Tables (${tables.length})`,
+    const views =
+        entry?.data.filter(
+            table => table.type === 'view'
+        ) ?? []
 
-                type: 'folder',
+    const children: ExplorerNode[] =
+        entry?.isLoaded
+            ? [
 
-                folderType: 'tables',
+                {
 
-                connectionId: connection.id,
+                    id: JSON.stringify([
+                        id,
+                        'tables'
+                    ]),
 
-                databaseName: database.name,
+                    name:
+                        `Tables (${tables.length})`,
 
-                children: tables.map(table =>
-                    createTableNode(
-                        connection,
-                        table
+                    type: 'folder',
+
+                    folderType: 'tables',
+
+                    connectionId: connection.id,
+
+                    databaseName: database.name,
+
+                    isLoaded: true,
+
+                    children: tables.map(table =>
+
+                        createTableNode(
+                            connection,
+                            table,
+                            structures
+                        )
                     )
-                )
-            },
+                },
 
-            {
-                id: createId(
-                    databaseId,
-                    'views'
-                ),
+                {
 
-                name: `Views (${views.length})`,
+                    id: JSON.stringify([
+                        id,
+                        'views'
+                    ]),
 
-                type: 'folder',
+                    name:
+                        `Views (${views.length})`,
 
-                folderType: 'views',
+                    type: 'folder',
 
-                connectionId: connection.id,
+                    folderType: 'views',
 
-                databaseName: database.name,
+                    connectionId: connection.id,
 
-                children: views.map(view =>
-                    createTableNode(
-                        connection,
-                        view
+                    databaseName: database.name,
+
+                    isLoaded: true,
+
+                    children: views.map(view =>
+
+                        createTableNode(
+                            connection,
+                            view,
+                            structures
+                        )
                     )
-                )
-            }
-        ]
-        : []
+                }
+            ]
+            : []
 
     return {
 
-        id: databaseId,
+        id,
 
         name: database.name,
 
@@ -145,11 +275,14 @@ function createDatabaseNode(
 
         isSystem: database.isSystem,
 
-        isLoading: entry?.isLoading ?? false,
+        isLoading:
+            entry?.isLoading ?? false,
 
-        isLoaded: loaded,
+        isLoaded:
+            entry?.isLoaded ?? false,
 
-        error: entry?.error ?? undefined,
+        error:
+            entry?.error ?? undefined,
 
         children
     }
@@ -159,65 +292,87 @@ export function buildExplorerTree(
     profiles: ConnectionProfile[],
     sessions: Record<string, DatabaseSessionInfo>,
     metadata: Record<string, ConnectionMetadata>,
-    pendingIds: string[]
+    pendingIds: string[] = [],
+    structures: Record<string, StructureEntry> = {}
 ): ExplorerNode[] {
 
-    return profiles.map(profile => {
+    return profiles.map(connection => {
 
-        const session = sessions[profile.id]
+        const session =
+            sessions[connection.id]
 
         const connected =
             session?.status === 'connected'
 
         const pending =
-            pendingIds.includes(profile.id)
+            pendingIds.includes(connection.id)
 
         const connectionMetadata =
-            metadata[profile.id]
+            metadata[connection.id]
 
         const databases =
             connectionMetadata?.databases
 
         return {
 
-            id: profile.id,
+            id: connection.id,
 
-            name: profile.name,
+            name: connection.name,
 
             type: 'connection',
 
-            engine: profile.engine,
+            engine: connection.engine,
 
-            connectionId: profile.id,
+            connectionId: connection.id,
 
-            status: pending && !connected
-                ? 'connecting'
-                : session?.status ?? 'disconnected',
+            status:
+
+                pending && !connected
+
+                    ? 'connecting'
+
+                    : session?.status ??
+                      'disconnected',
 
             isLoading:
-                connected &&
-                Boolean(databases?.isLoading),
+
+                pending ||
+
+                (databases?.isLoading ?? false),
 
             isLoaded:
+
                 connected &&
-                Boolean(databases?.isLoaded),
+                (databases?.isLoaded ?? false),
 
-            error: connected
-                ? databases?.error ?? undefined
-                : undefined,
+            error:
 
-            children: connected
+                connected
 
-                ? (databases?.data ?? []).map(
-                    database =>
-                        createDatabaseNode(
-                            profile,
-                            database,
-                            connectionMetadata
-                        )
-                )
+                    ? databases?.error ?? undefined
 
-                : undefined
+                    : undefined,
+
+            children:
+
+                connected
+
+                    ? (databases?.data ?? []).map(
+                        database =>
+
+                            createDatabaseNode(
+
+                                connection,
+
+                                database,
+
+                                connectionMetadata,
+
+                                structures
+                            )
+                    )
+
+                    : []
         }
     })
 }

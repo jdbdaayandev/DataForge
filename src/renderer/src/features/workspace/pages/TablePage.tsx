@@ -1,23 +1,26 @@
 import { useState } from 'react'
 
 import {
-    Table2,
     Database,
+    Table2,
+    Columns3,
+    ListTree,
+    Link2,
+    FileCode,
     RefreshCw,
     Plus,
     Trash2,
     Save
 } from 'lucide-react'
 
-import {
-    Button
-} from '@/components/ui'
+import { cn } from '@/lib/utils'
 
 import type {
     TableTab
 } from '../types/tab.types'
 
-import { cn } from '@/lib/utils'
+import TableStructurePanel
+    from '@/features/tables/components/TableStructurePanel'
 
 type TableSection =
     | 'data'
@@ -26,25 +29,44 @@ type TableSection =
     | 'foreignKeys'
     | 'sql'
 
-const sections: {
-    id: TableSection
-    label: string
-}[] = [
-
-    { id: 'data', label: 'Data' },
-
-    { id: 'structure', label: 'Structure' },
-
-    { id: 'indexes', label: 'Indexes' },
-
-    { id: 'foreignKeys', label: 'Foreign Keys' },
-
-    { id: 'sql', label: 'SQL' }
-]
-
 interface TablePageProps {
+
     tab: TableTab
 }
+
+const sections = [
+
+    {
+        id: 'data',
+        label: 'Data',
+        icon: Table2
+    },
+
+    {
+        id: 'structure',
+        label: 'Structure',
+        icon: Columns3
+    },
+
+    {
+        id: 'indexes',
+        label: 'Indexes',
+        icon: ListTree
+    },
+
+    {
+        id: 'foreignKeys',
+        label: 'Foreign Keys',
+        icon: Link2
+    },
+
+    {
+        id: 'sql',
+        label: 'SQL',
+        icon: FileCode
+    }
+
+] as const
 
 export default function TablePage({
 
@@ -53,184 +75,233 @@ export default function TablePage({
 }: TablePageProps): React.JSX.Element {
 
     const [section, setSection] =
-        useState<TableSection>('data')
+        useState<TableSection>('structure')
+
+    const node = tab.node
+
+    function renderPlaceholder(): React.JSX.Element {
+
+        const current = sections.find(
+            item => item.id === section
+        )
+
+        const Icon =
+            current?.icon ?? Table2
+
+        const messages: Record<
+            TableSection,
+            string
+        > = {
+
+            data:
+                'Actual record browsing will be available in Phase 4.',
+
+            structure:
+                'Table structure',
+
+            indexes:
+                'Index management will be implemented in Phase 3.3.',
+
+            foreignKeys:
+                'Foreign key information will be implemented in Phase 3.4.',
+
+            sql:
+                'SQL definition will be implemented in a later phase.'
+        }
+
+        return (
+
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+
+                <div className="flex size-16 items-center justify-center rounded-xl bg-secondary">
+
+                    <Icon
+                        size={30}
+                        className="text-muted"
+                    />
+
+                </div>
+
+                <h3 className="text-sm font-semibold">
+
+                    {current?.label}
+
+                </h3>
+
+                <p className="max-w-sm text-center text-xs text-muted">
+
+                    {messages[section]}
+
+                </p>
+
+            </div>
+        )
+    }
 
     return (
 
-        <div className="flex h-full min-w-0 flex-col">
+        <div className="flex h-full min-h-0 flex-col bg-background">
 
-            {/* Object header */}
+            {/* Table Header */}
 
-            <div
-                className="
-                    flex h-10 shrink-0
-                    items-center gap-2 border-b
-                    border-border px-4
-                "
-            >
+            <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
 
-                <Database
-                    size={14}
-                    className="text-amber-500"
-                />
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
 
-                <span className="text-xs text-muted">
+                    <Table2
+                        size={20}
+                        className="text-primary"
+                    />
 
-                    {tab.node.databaseName}
+                </div>
 
-                </span>
+                <div className="min-w-0">
 
-                <span className="text-muted">/</span>
+                    <h2 className="truncate text-sm font-semibold">
 
-                <Table2
-                    size={14}
-                    className="text-primary"
-                />
+                        {node.name}
 
-                <span className="text-xs font-medium">
+                    </h2>
 
-                    {tab.title}
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+
+                        <Database size={11} />
+
+                        {node.databaseName}
+
+                    </div>
+
+                </div>
+
+                <span className="ml-auto rounded border border-border bg-surface px-2 py-1 text-[10px] font-medium uppercase text-muted">
+
+                    {node.type}
 
                 </span>
 
             </div>
 
-            {/* Table navigation */}
+            {/* Section Navigation */}
 
             <div
-                className="
-                    flex h-9 shrink-0
-                    items-center gap-1 border-b
-                    border-border bg-surface px-2
-                "
+                role="tablist"
+                aria-label="Table sections"
+                className="flex h-10 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface px-2"
             >
 
-                {sections.map(item => (
+                {sections.map(item => {
 
-                    <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSection(item.id)}
-                        className={cn(
+                    const Icon = item.icon
 
-                            'h-full border-b-2 px-3 text-xs',
+                    const active =
+                        section === item.id
 
-                            section === item.id
+                    return (
 
-                                ? 'border-primary text-primary'
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() =>
+                                setSection(item.id)
+                            }
+                            className={cn(
 
-                                : 'border-transparent text-muted hover:text-foreground'
-                        )}
-                    >
+                                'flex shrink-0 items-center gap-2 border-b-2 px-4 text-xs font-medium transition-colors',
 
-                        {item.label}
+                                active
 
-                    </button>
+                                    ? 'border-primary bg-background text-primary'
 
-                ))}
+                                    : 'border-transparent text-muted hover:bg-secondary hover:text-foreground'
+                            )}
+                        >
+
+                            <Icon size={14} />
+
+                            {item.label}
+
+                        </button>
+
+                    )
+                })}
 
             </div>
 
-            {/* Table actions */}
+            {/* Future Data Toolbar */}
 
             {section === 'data' && (
 
-                <div
-                    className="
-                        flex shrink-0 items-center
-                        gap-1 border-b border-border
-                        p-2
-                    "
-                >
+                <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border bg-surface px-3">
 
-                    <Button
-                        size="sm"
-                        variant="ghost"
+                    <button
+                        type="button"
                         disabled
+                        title="Refresh records"
+                        className="rounded p-2 opacity-40"
                     >
 
                         <RefreshCw size={14} />
 
-                        Refresh
+                    </button>
 
-                    </Button>
-
-                    <Button
-                        size="sm"
-                        variant="ghost"
+                    <button
+                        type="button"
                         disabled
+                        title="Add record"
+                        className="rounded p-2 text-success opacity-40"
                     >
 
-                        <Plus size={14} />
+                        <Plus size={15} />
 
-                        Add Row
+                    </button>
 
-                    </Button>
-
-                    <Button
-                        size="sm"
-                        variant="ghost"
+                    <button
+                        type="button"
                         disabled
+                        title="Delete record"
+                        className="rounded p-2 text-danger opacity-40"
                     >
 
                         <Trash2 size={14} />
 
-                        Delete Row
+                    </button>
 
-                    </Button>
-
-                    <Button
-                        size="sm"
-                        variant="ghost"
+                    <button
+                        type="button"
                         disabled
+                        title="Save changes"
+                        className="rounded p-2 opacity-40"
                     >
 
                         <Save size={14} />
 
-                        Save
-
-                    </Button>
+                    </button>
 
                 </div>
 
             )}
 
-            {/* Future data grid */}
+            {/* Workspace Content */}
 
             <div
-                className="
-                    flex min-h-0 flex-1
-                    items-center justify-center
-                    overflow-auto p-6
-                "
+                role="tabpanel"
+                className="min-h-0 flex-1 overflow-hidden"
             >
 
-                <div className="text-center">
+                {section === 'structure' ? (
 
-                    <Table2
-                        size={36}
-                        strokeWidth={1.5}
-                        className="mx-auto mb-4 text-muted"
+                    <TableStructurePanel
+                        key={node.id}
+                        node={node}
                     />
 
-                    <h3 className="text-sm font-medium">
+                ) : (
 
-                        {tab.title} — {
+                    renderPlaceholder()
 
-                            sections.find(
-                                item => item.id === section
-                            )?.label
-                        }
-
-                    </h3>
-
-                    <p className="mt-2 text-xs text-muted">
-
-                        Available after database integration.
-
-                    </p>
-
-                </div>
+                )}
 
             </div>
 

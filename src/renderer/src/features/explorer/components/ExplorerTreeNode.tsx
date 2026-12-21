@@ -3,26 +3,11 @@ import {
     ChevronDown,
     LoaderCircle,
     RefreshCw,
-    AlertCircle
+    AlertCircle,
+    KeyRound
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-
-import {
-    useWorkspaceStore
-} from '@/stores/workspace.store'
-
-import {
-    useTabsStore
-} from '@/features/workspace/stores/tabs.store'
-
-import {
-    requestConnection
-} from '@/features/connections/services/connection-actions'
-
-import {
-    useConnectionSessionStore
-} from '@/features/connections/stores/connection-session.store'
 
 import {
     useExplorerStore
@@ -33,9 +18,29 @@ import {
 } from '../stores/metadata.store'
 
 import {
+    useStructureStore
+} from '../stores/structure.store'
+
+import {
     getNodeIcon,
     getNodeColor
 } from '../utils/explorer.utils'
+
+import {
+    useConnectionSessionStore
+} from '@/features/connections/stores/connection-session.store'
+
+import {
+    requestConnection
+} from '@/features/connections/services/connection-actions'
+
+import {
+    useTabsStore
+} from '@/features/workspace/stores/tabs.store'
+
+import {
+    useWorkspaceStore
+} from '@/stores/workspace.store'
 
 import type {
     ExplorerNode
@@ -62,134 +67,223 @@ export default function ExplorerTreeNode({
 
     level,
 
-    isSearching = false,
+    isSearching,
 
-    searching = false
+    searching
 
 }: ExplorerTreeNodeProps): React.JSX.Element {
 
     const currentDepth =
         depth ?? level ?? 0
 
-    const expandedIds = useExplorerStore(
-        state => state.expandedIds
-    )
+    const searchMode =
+        isSearching ?? searching ?? false
 
-    const selectedId = useExplorerStore(
-        state => state.selectedId
-    )
+    const expandedIds =
+        useExplorerStore(
+            state => state.expandedIds
+        )
 
-    const search = useExplorerStore(
-        state => state.search
-    )
+    const selectedId =
+        useExplorerStore(
+            state => state.selectedId
+        )
 
-    const selectNode = useExplorerStore(
-        state => state.selectNode
-    )
+    const selectNode =
+        useExplorerStore(
+            state => state.selectNode
+        )
 
-    const toggleExpanded = useExplorerStore(
-        state => state.toggleExpanded
-    )
+    const toggleExpanded =
+        useExplorerStore(
+            state => state.toggleExpanded
+        )
 
-    const openContextMenu = useExplorerStore(
-        state => state.openContextMenu
-    )
+    const openContextMenu =
+        useExplorerStore(
+            state => state.openContextMenu
+        )
 
     const connectionId =
-        node.connectionId ?? node.id
+        node.connectionId
 
-    const pending = useConnectionSessionStore(
-        state =>
-            state.pendingIds.includes(connectionId)
-    )
+    const session =
+        useConnectionSessionStore(
+            state => connectionId
+                ? state.sessions[connectionId]
+                : undefined
+        )
 
-    const isSearchActive =
-        isSearching ||
-        searching ||
-        Boolean(search.trim())
+    const pending =
+        useConnectionSessionStore(
+            state => connectionId
+                ? state.pendingIds.includes(
+                    connectionId
+                )
+                : false
+        )
+
+    const connected =
+        session?.status === 'connected'
 
     const expandable =
         node.children !== undefined
 
     const expanded =
-        isSearchActive ||
-        expandedIds.includes(node.id)
+
+        expandable &&
+
+        (
+
+            searchMode ||
+
+            expandedIds.includes(node.id)
+        )
 
     const selected =
         selectedId === node.id
 
-    const isConnection =
-        node.type === 'connection'
-
-    const isDatabase =
-        node.type === 'database'
-
-    const status =
-        node.status ?? 'disconnected'
-
     const Icon =
-        getNodeIcon(node.type, expanded)
 
-    const iconColor =
-        getNodeColor(node.type)
+        node.column?.primaryKey
 
-    const loading =
-        Boolean(node.isLoading)
+            ? KeyRound
 
-    function handleSelect(): void {
-
-        selectNode(node.id)
-
-        useWorkspaceStore
-            .getState()
-            .setStatusMessage(
-
-                isConnection
-
-                    ? `${node.name} — ${status}`
-
-                    : node.name
+            : getNodeIcon(
+                node.type,
+                expanded
             )
-    }
+
+    const canRefresh =
+
+        connected &&
+
+        !pending &&
+
+        (
+
+            node.type === 'connection' ||
+
+            node.type === 'database' ||
+
+            node.type === 'table' ||
+
+            node.type === 'view'
+        )
 
     async function loadMetadata(
         force = false
     ): Promise<void> {
 
-        const store =
-            useMetadataStore.getState()
+        if (
+            !connectionId ||
+            !connected ||
+            pending
+        ) return
 
-        if (isConnection) {
+        switch (node.type) {
 
-            if (status !== 'connected') return
+            case 'connection':
 
-            await store.loadDatabases(
-                connectionId,
-                force
-            )
+                await useMetadataStore
+                    .getState()
+                    .loadDatabases(
+                        connectionId,
+                        force
+                    )
 
-            return
+                break
+
+            case 'database':
+
+                if (node.databaseName) {
+
+                    await useMetadataStore
+                        .getState()
+                        .loadTables(
+
+                            connectionId,
+
+                            node.databaseName,
+
+                            force
+                        )
+                }
+
+                break
+
+            case 'table':
+            case 'view':
+
+                if (node.databaseName) {
+
+                    await useStructureStore
+                        .getState()
+                        .loadStructure(
+
+                            connectionId,
+
+                            {
+
+                                databaseName:
+                                    node.databaseName,
+
+                                schemaName:
+                                    node.schemaName,
+
+                                tableName:
+                                    node.tableName ??
+                                    node.name
+                            },
+
+                            force
+                        )
+                }
+
+                break
         }
+    }
 
-        if (isDatabase && node.databaseName) {
+    function handleSelect(): void {
 
-            await store.loadTables(
-                connectionId,
-                node.databaseName,
-                force
-            )
-        }
+        selectNode(node.id)
+
+        const message =
+            node.column
+
+                ? `${node.column.name}: ${node.column.columnType}`
+
+                : node.name
+
+        useWorkspaceStore
+            .getState()
+            .setStatusMessage(message)
     }
 
     function handleExpand(): void {
 
-        if (!expandable || isSearchActive) return
+        if (!expandable) return
 
-        const opening = !expanded
+        if (
+            node.type === 'connection' &&
+            !connected
+        ) {
+
+            if (connectionId && !pending) {
+
+                void requestConnection(
+                    connectionId
+                )
+            }
+
+            return
+        }
+
+        if (pending) return
 
         toggleExpanded(node.id)
 
-        if (opening) {
+        if (!expanded) {
 
             void loadMetadata()
         }
@@ -197,29 +291,9 @@ export default function ExplorerTreeNode({
 
     function handleActivate(): void {
 
-        handleSelect()
-
-        if (isConnection) {
-
-            if (
-                pending ||
-                status === 'connecting'
-            ) return
-
-            if (status !== 'connected') {
-
-                void requestConnection(connectionId)
-
-                return
-            }
-
-            handleExpand()
-
-            return
-        }
-
         if (
-            isDatabase ||
+            node.type === 'connection' ||
+            node.type === 'database' ||
             node.type === 'schema' ||
             node.type === 'folder'
         ) {
@@ -229,61 +303,76 @@ export default function ExplorerTreeNode({
             return
         }
 
-        useTabsStore
-            .getState()
-            .openObject(node)
-    }
+        if (
+            node.type === 'column' ||
+            node.type === 'index' ||
+            node.type === 'foreignKey'
+        ) {
 
-    function getStatusLabel(): string {
-
-        if (pending) {
-
-            return status === 'connected'
-
-                ? 'Disconnecting...'
-
-                : 'Connecting...'
+            return
         }
 
-        switch (status) {
+        if (connected && !pending) {
 
-            case 'connected':
-                return 'Connected'
-
-            case 'connecting':
-                return 'Connecting...'
-
-            case 'error':
-                return 'Connection failed'
-
-            default:
-                return 'Disconnected'
+            useTabsStore
+                .getState()
+                .openObject(node)
         }
     }
+
+    const statusColor =
+
+        node.status === 'connected'
+
+            ? 'bg-success'
+
+            : node.status === 'error'
+
+                ? 'bg-danger'
+
+                : node.status === 'connecting'
+
+                    ? 'bg-warning'
+
+                    : 'bg-muted'
 
     return (
 
-        <div>
+        <div
+            role="treeitem"
+            aria-selected={selected}
+            aria-expanded={
+                expandable
+                    ? expanded
+                    : undefined
+            }
+        >
 
             <div
-                role="treeitem"
                 tabIndex={0}
-                aria-selected={selected}
-                aria-expanded={
-                    expandable
-                        ? expanded
-                        : undefined
-                }
-                title={
-                    isConnection
-
-                        ? `${node.name} — ${getStatusLabel()}`
-
-                        : node.name
-                }
                 onClick={handleSelect}
                 onDoubleClick={handleActivate}
+                onContextMenu={event => {
+
+                    event.preventDefault()
+
+                    event.stopPropagation()
+
+                    openContextMenu(
+
+                        node,
+
+                        event.clientX,
+
+                        event.clientY
+                    )
+                }}
                 onKeyDown={event => {
+
+                    if (
+                        event.target !==
+                        event.currentTarget
+                    ) return
 
                     if (event.key === 'Enter') {
 
@@ -294,7 +383,6 @@ export default function ExplorerTreeNode({
 
                     if (
                         event.key === 'ArrowRight' &&
-                        expandable &&
                         !expanded
                     ) {
 
@@ -305,9 +393,7 @@ export default function ExplorerTreeNode({
 
                     if (
                         event.key === 'ArrowLeft' &&
-                        expandable &&
-                        expanded &&
-                        !isSearchActive
+                        expanded
                     ) {
 
                         event.preventDefault()
@@ -315,25 +401,21 @@ export default function ExplorerTreeNode({
                         handleExpand()
                     }
                 }}
-                onContextMenu={event => {
+                title={
 
-                    event.preventDefault()
+                    node.column
 
-                    event.stopPropagation()
+                        ? `${node.name}: ${node.column.columnType}`
 
-                    openContextMenu(
-                        node,
-                        event.clientX,
-                        event.clientY
-                    )
-                }}
+                        : node.name
+                }
                 style={{
                     paddingLeft:
-                        8 + currentDepth * 16
+                        currentDepth * 14 + 4
                 }}
                 className={cn(
 
-                    'group flex h-7 cursor-default select-none items-center gap-1.5 pr-3 text-xs',
+                    'group flex h-7 cursor-default select-none items-center gap-1 pr-2 text-xs outline-none',
 
                     selected
 
@@ -343,11 +425,12 @@ export default function ExplorerTreeNode({
                 )}
             >
 
+                {/* Expand Arrow */}
+
                 {expandable ? (
 
                     <button
                         type="button"
-                        tabIndex={-1}
                         aria-label={
                             expanded
                                 ? 'Collapse'
@@ -362,77 +445,84 @@ export default function ExplorerTreeNode({
                         onDoubleClick={event =>
                             event.stopPropagation()
                         }
-                        className="flex size-4 shrink-0 items-center justify-center"
+                        className="flex size-4 shrink-0 items-center justify-center rounded hover:bg-border"
                     >
 
-                        {expanded
+                        {expanded ? (
 
-                            ? <ChevronDown size={13} />
+                            <ChevronDown size={13}/>
 
-                            : <ChevronRight size={13} />
-                        }
+                        ) : (
+
+                            <ChevronRight size={13}/>
+
+                        )}
 
                     </button>
 
                 ) : (
 
-                    <span className="size-4 shrink-0" />
+                    <span className="size-4 shrink-0"/>
 
                 )}
 
-                {loading || (
-                    isConnection &&
-                    (
-                        pending ||
-                        status === 'connecting'
-                    )
-                ) ? (
+                {/* Object Icon */}
+
+                {node.isLoading ? (
 
                     <LoaderCircle
-                        size={16}
+                        size={14}
                         className="shrink-0 animate-spin text-primary"
                     />
 
                 ) : (
 
                     <Icon
-                        size={16}
+                        size={14}
                         className={cn(
+
                             'shrink-0',
-                            iconColor
+
+                            node.column?.primaryKey
+
+                                ? 'text-warning'
+
+                                : getNodeColor(node.type)
                         )}
                     />
 
                 )}
 
-                <span
-                    className={cn(
+                {/* Object Name */}
 
-                        'min-w-0 flex-1 truncate',
-
-                        node.isSystem &&
-                        !selected &&
-                        'text-muted'
-                    )}
-                >
+                <span className="min-w-0 truncate">
 
                     {node.name}
 
                 </span>
 
-                {(isDatabase || (
-                    isConnection &&
-                    status === 'connected'
-                )) && (
+                {/* Column Data Type */}
+
+                {node.column && (
+
+                    <span className="min-w-0 truncate font-mono text-[10px] text-muted">
+
+                        {node.column.columnType}
+
+                    </span>
+
+                )}
+
+                <span className="flex-1"/>
+
+                {/* Refresh */}
+
+                {canRefresh && (
 
                     <button
                         type="button"
-                        tabIndex={-1}
                         title="Refresh metadata"
-                        aria-label={
-                            `Refresh ${node.name}`
-                        }
-                        disabled={loading || pending}
+                        disabled={node.isLoading}
                         onClick={event => {
 
                             event.stopPropagation()
@@ -442,46 +532,25 @@ export default function ExplorerTreeNode({
                         onDoubleClick={event =>
                             event.stopPropagation()
                         }
-                        className="flex size-5 shrink-0 items-center justify-center rounded opacity-0 hover:bg-background group-hover:opacity-100 group-focus-within:opacity-100 disabled:opacity-30"
+                        className="shrink-0 rounded p-1 opacity-0 hover:bg-border focus:opacity-100 group-hover:opacity-100 disabled:opacity-40"
                     >
 
-                        <RefreshCw
-                            size={12}
-                            className={
-                                loading
-                                    ? 'animate-spin'
-                                    : undefined
-                            }
-                        />
+                        <RefreshCw size={12}/>
 
                     </button>
 
                 )}
 
-                {isConnection && (
+                {/* Connection Status */}
+
+                {node.type === 'connection' && (
 
                     <span
-                        role="img"
-                        aria-label={getStatusLabel()}
-                        title={getStatusLabel()}
                         className={cn(
 
                             'size-2 shrink-0 rounded-full',
 
-                            pending ||
-                            status === 'connecting'
-
-                                ? 'animate-pulse bg-warning'
-
-                                : status === 'connected'
-
-                                    ? 'bg-success'
-
-                                    : status === 'error'
-
-                                        ? 'bg-danger'
-
-                                        : 'bg-muted/50'
+                            statusColor
                         )}
                     />
 
@@ -489,42 +558,44 @@ export default function ExplorerTreeNode({
 
             </div>
 
-            {expandable && expanded && (
+            {/* Child Nodes */}
+
+            {expanded && (
 
                 <div role="group">
 
-                    {loading && (
+                    {node.isLoading ? (
 
                         <div
                             style={{
                                 paddingLeft:
-                                    30 + currentDepth * 16
+                                    (currentDepth + 1) *
+                                    14 + 20
                             }}
-                            className="flex items-center gap-2 py-2 text-xs text-muted"
+                            className="flex h-7 items-center gap-2 text-xs text-muted"
                         >
 
                             <LoaderCircle
-                                size={13}
+                                size={12}
                                 className="animate-spin"
                             />
 
-                            Loading objects...
+                            Loading...
 
                         </div>
 
-                    )}
-
-                    {node.error && (
+                    ) : node.error ? (
 
                         <div
                             style={{
                                 paddingLeft:
-                                    30 + currentDepth * 16
+                                    (currentDepth + 1) *
+                                    14 + 20
                             }}
-                            className="space-y-1 py-2 pr-2"
+                            className="flex flex-col gap-1 py-2 pr-2 text-xs"
                         >
 
-                            <div className="flex items-start gap-1 text-xs text-danger">
+                            <div className="flex items-start gap-1 text-danger">
 
                                 <AlertCircle
                                     size={13}
@@ -541,11 +612,10 @@ export default function ExplorerTreeNode({
 
                             <button
                                 type="button"
-                                onClick={() => {
-
+                                onClick={() =>
                                     void loadMetadata(true)
-                                }}
-                                className="text-xs text-primary hover:underline"
+                                }
+                                className="self-start text-primary hover:underline"
                             >
 
                                 Retry
@@ -554,40 +624,41 @@ export default function ExplorerTreeNode({
 
                         </div>
 
-                    )}
+                    ) : node.children?.length ? (
 
-                    {node.children?.map(child => (
+                        node.children.map(child => (
 
-                        <ExplorerTreeNode
-                            key={child.id}
-                            node={child}
-                            depth={currentDepth + 1}
-                            isSearching={isSearchActive}
-                        />
+                            <ExplorerTreeNode
+                                key={child.id}
+                                node={child}
+                                depth={currentDepth + 1}
+                                isSearching={searchMode}
+                            />
 
-                    ))}
+                        ))
 
-                    {!loading &&
-                        !node.error &&
-                        node.children?.length === 0 && (
+                    ) : (
 
                         <div
                             style={{
                                 paddingLeft:
-                                    30 + currentDepth * 16
+                                    (currentDepth + 1) *
+                                    14 + 20
                             }}
-                            className="py-1 text-xs text-muted"
+                            className="py-1.5 text-xs text-muted"
                         >
 
-                            {(isConnection || isDatabase) &&
-                            !node.isLoaded ? (
+                            {node.isLoaded ? (
+
+                                'No objects'
+
+                            ) : connected ? (
 
                                 <button
                                     type="button"
-                                    onClick={() => {
-
+                                    onClick={() =>
                                         void loadMetadata()
-                                    }}
+                                    }
                                     className="text-primary hover:underline"
                                 >
 
@@ -597,7 +668,7 @@ export default function ExplorerTreeNode({
 
                             ) : (
 
-                                'No objects'
+                                'Disconnected'
 
                             )}
 

@@ -1,6 +1,5 @@
 import {
     Database,
-    Server,
     Folder,
     FolderOpen,
     Table2,
@@ -8,13 +7,15 @@ import {
     FunctionSquare,
     FileCode,
     Zap,
-    Clock,
-    KeyRound,
+    CalendarClock,
+    ListTree,
     Columns3,
-    Layers
+    Link2
 } from 'lucide-react'
 
-import type { LucideIcon } from 'lucide-react'
+import type {
+    LucideIcon
+} from 'lucide-react'
 
 import type {
     ExplorerNode,
@@ -29,16 +30,14 @@ export function getNodeIcon(
     switch (type) {
 
         case 'connection':
-            return Server
-
         case 'database':
+        case 'schema':
             return Database
 
-        case 'schema':
-            return Layers
-
         case 'folder':
-            return expanded ? FolderOpen : Folder
+            return expanded
+                ? FolderOpen
+                : Folder
 
         case 'table':
             return Table2
@@ -56,16 +55,19 @@ export function getNodeIcon(
             return Zap
 
         case 'event':
-            return Clock
+            return CalendarClock
 
         case 'index':
-            return KeyRound
+            return ListTree
 
         case 'column':
             return Columns3
 
+        case 'foreignKey':
+            return Link2
+
         default:
-            return Database
+            return FileCode
     }
 }
 
@@ -76,70 +78,23 @@ export function getNodeColor(
     switch (type) {
 
         case 'connection':
+        case 'database':
+        case 'schema':
+        case 'table':
             return 'text-primary'
 
-        case 'database':
         case 'folder':
-            return 'text-amber-500'
-
-        case 'schema':
-            return 'text-indigo-500'
-
-        case 'table':
-            return 'text-blue-500'
+        case 'trigger':
+            return 'text-warning'
 
         case 'view':
-            return 'text-teal-500'
-
         case 'function':
         case 'procedure':
-            return 'text-violet-500'
-
-        case 'trigger':
-        case 'event':
-            return 'text-orange-500'
+            return 'text-primary'
 
         default:
             return 'text-muted'
     }
-}
-
-export function filterExplorerNodes(
-    nodes: ExplorerNode[],
-    search: string
-): ExplorerNode[] {
-
-    const keyword = search.trim().toLowerCase()
-
-    if (!keyword) {
-        return nodes
-    }
-
-    return nodes.flatMap((node) => {
-
-        const matches = node.name
-            .toLowerCase()
-            .includes(keyword)
-
-        if (matches) {
-            return [node]
-        }
-
-        const children = filterExplorerNodes(
-            node.children ?? [],
-            keyword
-        )
-
-        if (children.length > 0) {
-
-            return [{
-                ...node,
-                children
-            }]
-        }
-
-        return []
-    })
 }
 
 export function findExplorerNode(
@@ -150,18 +105,77 @@ export function findExplorerNode(
     for (const node of nodes) {
 
         if (node.id === id) {
+
             return node
         }
 
-        const child = findExplorerNode(
-            node.children ?? [],
-            id
-        )
+        if (node.children) {
 
-        if (child) {
-            return child
+            const found = findExplorerNode(
+                node.children,
+                id
+            )
+
+            if (found) return found
         }
     }
 
     return undefined
+}
+
+export function filterExplorerNodes(
+    nodes: ExplorerNode[],
+    search: string
+): ExplorerNode[] {
+
+    const keyword =
+        search.trim().toLowerCase()
+
+    if (!keyword) return nodes
+
+    const result: ExplorerNode[] = []
+
+    for (const node of nodes) {
+
+        const matches =
+
+            node.name
+                .toLowerCase()
+                .includes(keyword) ||
+
+            Boolean(
+                node.column?.columnType
+                    .toLowerCase()
+                    .includes(keyword)
+            )
+
+        if (matches) {
+
+            result.push(node)
+
+            continue
+        }
+
+        const children =
+            node.children
+
+                ? filterExplorerNodes(
+                    node.children,
+                    keyword
+                )
+
+                : []
+
+        if (children.length > 0) {
+
+            result.push({
+
+                ...node,
+
+                children
+            })
+        }
+    }
+
+    return result
 }

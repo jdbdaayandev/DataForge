@@ -1,39 +1,36 @@
 import mysql from 'mysql2/promise'
 
 import type {
-    Connection
-} from 'mysql2/promise'
-
-import type {
+    Connection,
     RowDataPacket,
     ResultSetHeader,
     FieldPacket
-} from 'mysql2'
+} from 'mysql2/promise'
 
 import type {
     ConnectionConfig,
     ConnectionTestResult,
-    DriverCapabilities,
     DatabaseInfo,
     SchemaInfo,
     TableInfo,
-    TableReference,
-    TableStructure,
     ColumnInfo,
     IndexInfo,
     ForeignKeyInfo,
+    TableReference,
+    TableStructure,
+    TableDataResult,
+    PaginationOptions,
     QueryOptions,
     QueryResult,
-    PaginationOptions,
-    TableDataResult,
-    QueryColumn
-} from '../../../../shared/types/database.types'
+    QueryColumn,
+    DriverCapabilities
+} from '@shared/types/database.types'
 
 import {
     MYSQL_SYSTEM_DATABASES,
     MAX_PAGE_SIZE,
     DEFAULT_QUERY_TIMEOUT
-} from '../../../../shared/constants/database.constants'
+} from '@shared/constants/database.constants'
 
 import type {
     DatabaseDriver
@@ -48,6 +45,15 @@ import {
     validateConnectionConfig
 } from '../../utils/connection.validator'
 
+import {
+    validateSQLParameters
+} from '../../utils/sql-parameter.validator'
+
+import {
+    validateSQL,
+    validateQueryTimeout
+} from '../../utils/sql-query.validator'
+
 import type {
     MySQLEngine,
     VersionRow,
@@ -59,6 +65,10 @@ import type {
 } from './mysql.types'
 
 import {
+    MYSQL_QUERIES
+} from './mysql.queries'
+
+import {
     createConnectionOptions,
     quoteMySQLIdentifier,
     qualifyTable,
@@ -67,16 +77,11 @@ import {
     optionalString
 } from './mysql.utils'
 
-import {
-    MYSQL_QUERIES
-} from './mysql.queries'
-
 export class MySQLDriver implements DatabaseDriver {
 
     readonly engine: MySQLEngine
 
     readonly capabilities: DriverCapabilities = {
-
         schemas: false,
         transactions: true,
         views: true,
@@ -98,23 +103,30 @@ export class MySQLDriver implements DatabaseDriver {
         this.engine = engine
     }
 
-    // -----------------------------------------
-    // Session management
-    // -----------------------------------------
+    // =========================================
+    // QUEUE MANAGEMENT
+    // =========================================
 
     private enqueue<T>(
         operation: () => Promise<T>
     ): Promise<T> {
 
-        const result = this.queue.then(operation)
+        const task = this.queue.then(
+            operation,
+            operation
+        )
 
-        this.queue = result.then(
+        this.queue = task.then(
             () => undefined,
             () => undefined
         )
 
-        return result
+        return task
     }
+
+    // =========================================
+    // CONNECTION HELPERS
+    // =========================================
 
     private requireConnection(): Connection {
 
@@ -122,51 +134,57 @@ export class MySQLDriver implements DatabaseDriver {
 
             throw new DatabaseError(
                 'NOT_CONNECTED',
-                'No active database connection.'
+                'Database connection is not active.'
             )
         }
 
         return this.connection
     }
 
-    private invalidateConnection(
-        connection: Connection
-    ): void {
+    private invalidateConnection(): void {
 
-        if (this.connection === connection) {
+        const connection = this.connection
 
-            this.connection = null
+        this.connection = null
+
+        if (connection) {
+
+            try {
+
+                connection.destroy()
+
+            } catch {
+
+                // Connection is already unavailable.
+            }
         }
-
-        connection.destroy()
     }
 
     private handleError(
-        error: unknown,
-        connection: Connection
-    ): never {
+        error: unknown
+    ): DatabaseError {
 
         const normalized =
             normalizeDatabaseError(error)
 
-        const fatal = (
+        const fatal =
             typeof error === 'object' &&
             error !== null &&
             'fatal' in error &&
             error.fatal === true
-        )
 
         if (
             fatal ||
-            normalized.code === 'QUERY_TIMEOUT' ||
             normalized.code === 'CONNECTION_FAILED' ||
-            normalized.code === 'CONNECTION_TIMEOUT'
+            normalized.code === 'CONNECTION_TIMEOUT' ||
+            normalized.code === 'QUERY_TIMEOUT' ||
+            normalized.code === 'NOT_CONNECTED'
         ) {
 
-            this.invalidateConnection(connection)
+            this.invalidateConnection()
         }
 
-        throw normalized
+        return normalized
     }
 
     private async closeConnection(): Promise<void> {
@@ -175,9 +193,7 @@ export class MySQLDriver implements DatabaseDriver {
 
         this.connection = null
 
-        if (!connection) {
-            return
-        }
+        if (!connection) return
 
         try {
 
@@ -189,9 +205,9 @@ export class MySQLDriver implements DatabaseDriver {
         }
     }
 
-    // -----------------------------------------
-    // Connection
-    // -----------------------------------------
+    // =========================================
+    // CONNECT
+    // =========================================
 
     async connect(
         config: ConnectionConfig
@@ -223,69 +239,89 @@ export class MySQLDriver implements DatabaseDriver {
                 this.queryTimeout =
                     config.queryTimeout
 
-                connection.on('error', () => {
+                connection.on('error', error => {
 
-                    this.invalidateConnection(connection)
+                    if (this.connection !== connection) {
+
+                        return
+                    }
+
+                    this.handleError(error)
                 })
 
             } catch (error) {
 
-                this.connection = null
-
-                throw normalizeDatabaseError(error)
+                throw this.handleError(error)
             }
         })
     }
 
+    // =========================================
+    // DISCONNECT
+    // =========================================
+
     async disconnect(): Promise<void> {
 
-        return this.enqueue(
-            () => this.closeConnection()
-        )
+        return this.enqueue(async () => {
+
+            await this.closeConnection()
+        })
     }
+
+    // =========================================
+    // CONNECTION STATUS
+    // =========================================
 
     isConnected(): boolean {
 
         return this.connection !== null
     }
 
+    // =========================================
+    // PING
+    // =========================================
+
     async ping(): Promise<boolean> {
 
         return this.enqueue(async () => {
 
-            const connection = this.connection
+            if (!this.connection) {
 
-            if (!connection) {
                 return false
             }
 
             try {
 
-                await connection.query({
+                await this.connection.query({
+
                     sql: 'SELECT 1',
-                    timeout: this.queryTimeout * 1000
+
+                    timeout:
+                        this.queryTimeout * 1000
                 })
 
                 return true
 
-            } catch {
+            } catch (error) {
 
-                this.invalidateConnection(connection)
+                this.handleError(error)
+
+                this.invalidateConnection()
 
                 return false
             }
         })
     }
 
-    // -----------------------------------------
-    // Test connection
-    // -----------------------------------------
+    // =========================================
+    // TEST CONNECTION
+    // =========================================
 
     async testConnection(
         config: ConnectionConfig
     ): Promise<ConnectionTestResult> {
 
-        const startedAt = performance.now()
+        const startedAt = Date.now()
 
         let connection: Connection | null = null
 
@@ -301,29 +337,32 @@ export class MySQLDriver implements DatabaseDriver {
                 )
             }
 
-            connection = await mysql.createConnection(
-                createConnectionOptions(config)
-            )
+            connection =
+                await mysql.createConnection(
+                    createConnectionOptions(config)
+                )
 
             const [rows] =
                 await connection.query<VersionRow[]>({
 
                     sql: MYSQL_QUERIES.SERVER_VERSION,
 
-                    timeout: config.queryTimeout * 1000
+                    timeout:
+                        config.queryTimeout * 1000
                 })
 
             return {
 
                 success: true,
 
-                message: 'Connection successful.',
+                message:
+                    'Database connection established successfully.',
 
-                duration: Math.round(
-                    performance.now() - startedAt
-                ),
+                duration:
+                    Date.now() - startedAt,
 
-                serverVersion: rows[0]?.version
+                serverVersion:
+                    rows[0]?.version
             }
 
         } catch (error) {
@@ -339,63 +378,75 @@ export class MySQLDriver implements DatabaseDriver {
 
                 errorCode: normalized.code,
 
-                duration: Math.round(
-                    performance.now() - startedAt
-                )
+                duration:
+                    Date.now() - startedAt
             }
 
         } finally {
 
-            // Test sessions are never reused.
-            connection?.destroy()
+            if (connection) {
+
+                connection.destroy()
+            }
         }
     }
 
-    // -----------------------------------------
-    // Internal metadata queries
-    // -----------------------------------------
+    // =========================================
+    // IDENTIFIER QUOTING
+    // =========================================
 
-    private async metadataQuery<T extends RowDataPacket>(
+    quoteIdentifier(
+        identifier: string
+    ): string {
+
+        return quoteMySQLIdentifier(identifier)
+    }
+
+    // =========================================
+    // SECURE METADATA QUERY
+    // =========================================
+
+    private async metadataQuery<
+        T extends RowDataPacket
+    >(
         sql: string,
         parameters: unknown[] = []
     ): Promise<T[]> {
 
-        const connection = this.requireConnection()
+        validateSQL(sql)
 
-        const bindings = parameters.map(value => {
+        const bindings =
+            validateSQLParameters(parameters)
 
-            if (
-                value === null ||
-                typeof value === 'string' ||
-                typeof value === 'boolean' ||
-                (
-                    typeof value === 'number' &&
-                    Number.isFinite(value)
+        const connection =
+            this.requireConnection()
+
+        try {
+
+            const [rows] =
+                await connection.execute<T[]>(
+
+                    {
+                        sql,
+
+                        timeout:
+                            this.queryTimeout * 1000
+                    },
+
+                    bindings
                 )
-            ) {
-                return value
-            }
 
-            throw new DatabaseError(
-                'INVALID_CONFIGURATION',
-                'Invalid SQL parameter.'
-            )
-        })
+            return rows
 
-        const [rows] = await connection.execute<T[]>(
-            {
-                sql,
-                timeout: this.queryTimeout * 1000
-            },
-            bindings
-        )
+        } catch (error) {
 
-        return rows
+            throw this.handleError(error)
+        }
     }
 
-    // -----------------------------------------
-    // Server metadata
-    // -----------------------------------------
+    // =========================================
+    // SERVER VERSION
+    // =========================================
 
     async getServerVersion(): Promise<string> {
 
@@ -410,6 +461,10 @@ export class MySQLDriver implements DatabaseDriver {
         })
     }
 
+    // =========================================
+    // DATABASES
+    // =========================================
+
     async getDatabases(): Promise<DatabaseInfo[]> {
 
         return this.enqueue(async () => {
@@ -417,11 +472,6 @@ export class MySQLDriver implements DatabaseDriver {
             const rows =
                 await this.metadataQuery<DatabaseRow>(
                     MYSQL_QUERIES.DATABASES
-                )
-
-            const systemDatabases =
-                new Set<string>(
-                    MYSQL_SYSTEM_DATABASES
                 )
 
             return rows.map(row => ({
@@ -435,39 +485,85 @@ export class MySQLDriver implements DatabaseDriver {
                     row.DEFAULT_COLLATION_NAME,
 
                 isSystem:
-                    systemDatabases.has(
-                        row.SCHEMA_NAME
+                    MYSQL_SYSTEM_DATABASES.some(
+                        name => name === row.SCHEMA_NAME
                     )
             }))
         })
     }
 
+    // =========================================
+    // SCHEMAS
+    // =========================================
+
     async getSchemas(
-        databaseName: string
+        _databaseName: string
     ): Promise<SchemaInfo[]> {
-
-        this.requireConnection()
-
-        // MySQL treats schemas and databases
-        // as equivalent namespaces.
-
-        void databaseName
-
-        return []
-    }
-
-    // -----------------------------------------
-    // Tables and views
-    // -----------------------------------------
-
-    async getTables(
-        databaseName: string,
-        schemaName?: string
-    ): Promise<TableInfo[]> {
 
         return this.enqueue(async () => {
 
-            void schemaName
+            this.requireConnection()
+
+            // MySQL databases serve as schemas.
+            // Separate schema nodes are not required.
+
+            return []
+        })
+    }
+
+    // =========================================
+    // TABLE MAPPING
+    // =========================================
+
+    private mapTable(
+        row: TableRow,
+        databaseName: string
+    ): TableInfo {
+
+        return {
+
+            name: row.TABLE_NAME,
+
+            databaseName,
+
+            type:
+                row.TABLE_TYPE === 'VIEW'
+                    ? 'view'
+                    : 'table',
+
+            engine:
+                optionalString(row.ENGINE),
+
+            rowCount:
+                optionalNumber(row.TABLE_ROWS),
+
+            dataSize:
+                optionalNumber(row.DATA_LENGTH),
+
+            indexSize:
+                optionalNumber(row.INDEX_LENGTH),
+
+            comment:
+                optionalString(row.TABLE_COMMENT),
+
+            createdAt:
+                optionalString(row.CREATE_TIME),
+
+            updatedAt:
+                optionalString(row.UPDATE_TIME)
+        }
+    }
+
+    // =========================================
+    // TABLES AND VIEWS
+    // =========================================
+
+    async getTables(
+        databaseName: string,
+        _schemaName?: string
+    ): Promise<TableInfo[]> {
+
+        return this.enqueue(async () => {
 
             const rows =
                 await this.metadataQuery<TableRow>(
@@ -477,48 +573,53 @@ export class MySQLDriver implements DatabaseDriver {
                     [databaseName]
                 )
 
-            return rows.map(row => ({
-
-                name: row.TABLE_NAME,
-
-                databaseName,
-
-                type: row.TABLE_TYPE === 'VIEW'
-                    ? 'view'
-                    : 'table',
-
-                engine: optionalString(row.ENGINE),
-
-                rowCount: optionalNumber(
-                    row.TABLE_ROWS
-                ),
-
-                dataSize: optionalNumber(
-                    row.DATA_LENGTH
-                ),
-
-                indexSize: optionalNumber(
-                    row.INDEX_LENGTH
-                ),
-
-                comment: optionalString(
-                    row.TABLE_COMMENT
-                ),
-
-                createdAt: optionalString(
-                    row.CREATE_TIME
-                ),
-
-                updatedAt: optionalString(
-                    row.UPDATE_TIME
+            return rows.map(row =>
+                this.mapTable(
+                    row,
+                    databaseName
                 )
-            }))
+            )
         })
     }
 
-    // -----------------------------------------
-    // Column metadata
-    // -----------------------------------------
+    // =========================================
+    // TABLE INFORMATION
+    // =========================================
+
+    private async getTableInfo(
+        table: TableReference
+    ): Promise<TableInfo> {
+
+        const rows =
+            await this.metadataQuery<TableRow>(
+
+                MYSQL_QUERIES.TABLES,
+
+                [table.databaseName]
+            )
+
+        const row = rows.find(
+            item =>
+                item.TABLE_NAME === table.tableName
+        )
+
+        if (!row) {
+
+            throw new DatabaseError(
+                'TABLE_NOT_FOUND',
+                'The requested table was not found.'
+            )
+        }
+
+        return this.mapTable(
+            row,
+            table.databaseName
+        )
+    }
+
+    // =========================================
+    // TABLE COLUMNS
+    // =========================================
 
     private async getColumns(
         table: TableReference
@@ -543,26 +644,33 @@ export class MySQLDriver implements DatabaseDriver {
 
             columnType: row.COLUMN_TYPE,
 
-            nullable: row.IS_NULLABLE === 'YES',
+            nullable:
+                row.IS_NULLABLE === 'YES',
 
-            primaryKey: row.COLUMN_KEY === 'PRI',
+            primaryKey:
+                row.COLUMN_KEY === 'PRI',
 
             autoIncrement:
-                row.EXTRA.includes('auto_increment'),
+                row.EXTRA
+                    .toLowerCase()
+                    .includes('auto_increment'),
 
-            defaultValue: row.COLUMN_DEFAULT,
+            defaultValue:
+                row.COLUMN_DEFAULT == null
+                    ? null
+                    : String(row.COLUMN_DEFAULT),
 
-            ordinalPosition: Number(
-                row.ORDINAL_POSITION
-            ),
+            ordinalPosition:
+                Number(row.ORDINAL_POSITION),
 
-            comment: row.COLUMN_COMMENT
+            comment:
+                optionalString(row.COLUMN_COMMENT)
         }))
     }
 
-    // -----------------------------------------
-    // Index metadata
-    // -----------------------------------------
+    // =========================================
+    // TABLE INDEXES
+    // =========================================
 
     private async getIndexes(
         table: TableReference
@@ -582,7 +690,13 @@ export class MySQLDriver implements DatabaseDriver {
         const indexes =
             new Map<string, IndexInfo>()
 
-        for (const row of rows) {
+        const sortedRows = [...rows].sort(
+            (a, b) =>
+                Number(a.SEQ_IN_INDEX) -
+                Number(b.SEQ_IN_INDEX)
+        )
+
+        for (const row of sortedRows) {
 
             let index = indexes.get(
                 row.INDEX_NAME
@@ -602,7 +716,8 @@ export class MySQLDriver implements DatabaseDriver {
                     primary:
                         row.INDEX_NAME === 'PRIMARY',
 
-                    type: row.INDEX_TYPE
+                    type:
+                        optionalString(row.INDEX_TYPE)
                 }
 
                 indexes.set(
@@ -611,7 +726,7 @@ export class MySQLDriver implements DatabaseDriver {
                 )
             }
 
-            if (row.COLUMN_NAME !== null) {
+            if (row.COLUMN_NAME != null) {
 
                 index.columns.push(
                     row.COLUMN_NAME
@@ -622,9 +737,9 @@ export class MySQLDriver implements DatabaseDriver {
         return Array.from(indexes.values())
     }
 
-    // -----------------------------------------
-    // Foreign key metadata
-    // -----------------------------------------
+    // =========================================
+    // FOREIGN KEYS
+    // =========================================
 
     private async getForeignKeys(
         table: TableReference
@@ -644,11 +759,18 @@ export class MySQLDriver implements DatabaseDriver {
         const foreignKeys =
             new Map<string, ForeignKeyInfo>()
 
-        for (const row of rows) {
+        const sortedRows = [...rows].sort(
+            (a, b) =>
+                Number(a.ORDINAL_POSITION) -
+                Number(b.ORDINAL_POSITION)
+        )
 
-            let foreignKey = foreignKeys.get(
-                row.CONSTRAINT_NAME
-            )
+        for (const row of sortedRows) {
+
+            let foreignKey =
+                foreignKeys.get(
+                    row.CONSTRAINT_NAME
+                )
 
             if (!foreignKey) {
 
@@ -666,9 +788,11 @@ export class MySQLDriver implements DatabaseDriver {
 
                     referencedColumns: [],
 
-                    onUpdate: row.UPDATE_RULE,
+                    onUpdate:
+                        optionalString(row.UPDATE_RULE),
 
-                    onDelete: row.DELETE_RULE
+                    onDelete:
+                        optionalString(row.DELETE_RULE)
                 }
 
                 foreignKeys.set(
@@ -691,49 +815,47 @@ export class MySQLDriver implements DatabaseDriver {
         )
     }
 
-    // -----------------------------------------
-    // Complete table structure
-    // -----------------------------------------
+    // =========================================
+    // TABLE STRUCTURE
+    // =========================================
 
     async getTableStructure(
-        table: TableReference
-    ): Promise<TableStructure> {
+    table: TableReference
+): Promise<TableStructure> {
 
-        return this.enqueue(async () => {
+    return this.enqueue(async () => {
 
-            const columns =
-                await this.getColumns(table)
+        await this.getTableInfo(table)
 
-            if (columns.length === 0) {
+        const columns =
+            await this.getColumns(table)
 
-                throw new DatabaseError(
-                    'TABLE_NOT_FOUND',
-                    'Table not found or metadata is inaccessible.'
-                )
-            }
+        const indexes =
+            await this.getIndexes(table)
 
-            const indexes =
-                await this.getIndexes(table)
+        const foreignKeys =
+            await this.getForeignKeys(table)
 
-            const foreignKeys =
-                await this.getForeignKeys(table)
+        return {
 
-            return {
+            table: {
+                databaseName: table.databaseName,
+                schemaName: table.schemaName,
+                tableName: table.tableName
+            },
 
-                table,
+            columns,
 
-                columns,
+            indexes,
 
-                indexes,
+            foreignKeys
+        }
+    })
+}
 
-                foreignKeys
-            }
-        })
-    }
-
-    // -----------------------------------------
-    // Query result conversion
-    // -----------------------------------------
+    // =========================================
+    // QUERY FIELD MAPPING
+    // =========================================
 
     private mapFields(
         fields: FieldPacket[]
@@ -743,9 +865,10 @@ export class MySQLDriver implements DatabaseDriver {
 
             name: field.name,
 
-            dataType: String(
-                field.columnType ?? 'unknown'
-            ),
+            dataType:
+                String(
+                    field.columnType ?? 'unknown'
+                ),
 
             tableName:
                 field.table || undefined,
@@ -755,99 +878,87 @@ export class MySQLDriver implements DatabaseDriver {
         }))
     }
 
-    private isResultHeader(
-        value: unknown
-    ): value is ResultSetHeader {
-
-        return (
-
-            typeof value === 'object' &&
-
-            value !== null &&
-
-            !Array.isArray(value) &&
-
-            'affectedRows' in value &&
-
-            'insertId' in value
-        )
-    }
-
-    // -----------------------------------------
-    // Internal SQL execution
-    // -----------------------------------------
+    // =========================================
+    // SECURE QUERY EXECUTION
+    // =========================================
 
     private async runQuery(
         sql: string,
         options: QueryOptions = {}
     ): Promise<QueryResult> {
 
-        if (
-            typeof sql !== 'string' ||
-            sql.trim().length === 0
-        ) {
-
-            throw new DatabaseError(
-                'QUERY_FAILED',
-                'SQL statement cannot be empty.'
-            )
-        }
-
-        const connection =
-            this.requireConnection()
+        validateSQL(sql)
 
         const timeout =
             options.timeout ?? this.queryTimeout
 
-        if (
-            !Number.isInteger(timeout) ||
-            timeout < 1 ||
-            timeout > 3600
-        ) {
+        validateQueryTimeout(timeout)
 
-            throw new DatabaseError(
-                'INVALID_CONFIGURATION',
-                'Invalid query timeout.'
+        const parameters =
+            validateSQLParameters(
+                options.parameters ?? []
             )
-        }
 
-        const startedAt = performance.now()
+        const connection =
+            this.requireConnection()
+
+        const startedAt = Date.now()
 
         try {
 
+            // Set the requested database context.
+
             if (options.databaseName) {
+
+                const database =
+                    this.quoteIdentifier(
+                        options.databaseName
+                    )
 
                 await connection.query({
 
-                    sql: `USE ${
-                        this.quoteIdentifier(
-                            options.databaseName
-                        )
-                    }`,
+                    sql: `USE ${database}`,
 
                     timeout: timeout * 1000
                 })
             }
 
+            const queryOptions = {
+
+                sql,
+
+                timeout: timeout * 1000,
+
+                rowsAsArray: true as const
+            }
+
+            // Parameterized statements use server-side
+            // prepared statements.
+            //
+            // Raw SQL remains supported for database
+            // administration commands.
+
             const [result, fields] =
-                await connection.query(
+                parameters.length > 0
 
-                    {
-                        sql,
+                    ? await connection.execute(
+                        queryOptions,
+                        parameters
+                    )
 
-                        timeout: timeout * 1000,
+                    : await connection.query(
+                        queryOptions
+                    )
 
-                        rowsAsArray: true
-                    },
+            const duration =
+                Date.now() - startedAt
 
-                    options.parameters ?? []
-                )
+            // INSERT, UPDATE, DELETE and DDL results.
 
-            const duration = Math.round(
-                performance.now() - startedAt
-            )
+            if (!Array.isArray(result)) {
 
-            if (this.isResultHeader(result)) {
+                const header =
+                    result as ResultSetHeader
 
                 return {
 
@@ -858,51 +969,52 @@ export class MySQLDriver implements DatabaseDriver {
                     rowCount: 0,
 
                     affectedRows:
-                        result.affectedRows,
+                        header.affectedRows ?? 0,
 
                     insertId:
-                        result.insertId
-                            ? String(result.insertId)
+                        header.insertId
+                            ? String(header.insertId)
                             : undefined,
 
                     duration,
 
-                    warnings:
-                        result.warningStatus > 0
-                            ? [
-                                `${result.warningStatus} server warning(s)`
-                            ]
-                            : []
+                    warnings: []
                 }
             }
 
+            // Reject unsupported multiple result sets.
+
             if (
-                !Array.isArray(result) ||
-                !result.every(
-                    row => Array.isArray(row)
+                !fields ||
+                fields.some(field =>
+                    Array.isArray(field)
                 ) ||
-                !Array.isArray(fields) ||
-                fields.some(
-                    field => Array.isArray(field)
+                result.some(row =>
+                    !Array.isArray(row)
                 )
             ) {
 
                 throw new DatabaseError(
                     'UNSUPPORTED_OPERATION',
-                    'Multiple result sets are not supported yet.'
+                    'Multiple result sets are not supported.'
                 )
             }
 
-            const rows = result.map(row =>
+            const columns =
+                this.mapFields(fields)
 
-                (row as unknown[]).map(
-                    normalizeDatabaseValue
+            const rows = (
+                result as unknown as unknown[][]
+            ).map(row =>
+
+                row.map(value =>
+                    normalizeDatabaseValue(value)
                 )
             )
 
             return {
 
-                columns: this.mapFields(fields),
+                columns,
 
                 rows,
 
@@ -917,34 +1029,31 @@ export class MySQLDriver implements DatabaseDriver {
 
         } catch (error) {
 
-            return this.handleError(
-                error,
-                connection
-            )
+            throw this.handleError(error)
         }
     }
 
-    // -----------------------------------------
-    // Public SQL execution
-    // -----------------------------------------
+    // =========================================
+    // EXECUTE QUERY
+    // =========================================
 
     async executeQuery(
         sql: string,
         options: QueryOptions = {}
     ): Promise<QueryResult> {
 
-        return this.enqueue(
+        return this.enqueue(async () => {
 
-            () => this.runQuery(
+            return this.runQuery(
                 sql,
                 options
             )
-        )
+        })
     }
 
-    // -----------------------------------------
-    // Paginated table data
-    // -----------------------------------------
+    // =========================================
+    // TABLE DATA WITH PAGINATION
+    // =========================================
 
     async getTableData(
         table: TableReference,
@@ -953,10 +1062,13 @@ export class MySQLDriver implements DatabaseDriver {
 
         return this.enqueue(async () => {
 
-            const { page, pageSize } = pagination
+            const {
+                page,
+                pageSize
+            } = pagination
 
             if (
-                !Number.isSafeInteger(page) ||
+                !Number.isInteger(page) ||
                 page < 1
             ) {
 
@@ -967,14 +1079,14 @@ export class MySQLDriver implements DatabaseDriver {
             }
 
             if (
-                !Number.isSafeInteger(pageSize) ||
+                !Number.isInteger(pageSize) ||
                 pageSize < 1 ||
                 pageSize > MAX_PAGE_SIZE
             ) {
 
                 throw new DatabaseError(
                     'INVALID_CONFIGURATION',
-                    'Invalid page size.'
+                    `Page size must be between 1 and ${MAX_PAGE_SIZE}.`
                 )
             }
 
@@ -985,24 +1097,32 @@ export class MySQLDriver implements DatabaseDriver {
 
                 throw new DatabaseError(
                     'INVALID_CONFIGURATION',
-                    'Pagination offset is too large.'
+                    'Pagination offset exceeds the supported range.'
                 )
             }
 
-            const qualifiedTable =
+            const tableName =
                 qualifyTable(table)
+
+            // Determine primary key columns for
+            // consistent pagination where possible.
 
             const indexes =
                 await this.getIndexes(table)
 
-            const primaryKey =
-                indexes.find(index => index.primary)
+            const primaryIndex =
+                indexes.find(index =>
+                    index.primary
+                )
+
+            const primaryColumns =
+                primaryIndex?.columns ?? []
 
             const orderBy =
-                primaryKey?.columns.length
+                primaryColumns.length > 0
 
-                    ? `ORDER BY ${
-                        primaryKey.columns
+                    ? ` ORDER BY ${
+                        primaryColumns
                             .map(column =>
                                 this.quoteIdentifier(column)
                             )
@@ -1011,24 +1131,22 @@ export class MySQLDriver implements DatabaseDriver {
 
                     : ''
 
-            const result = await this.runQuery(
+            // Retrieve one additional record to
+            // determine whether another page exists.
 
-                `
-                    SELECT *
-                    FROM ${qualifiedTable}
-                    ${orderBy}
-                    LIMIT ?
-                    OFFSET ?
-                `,
+            const sql =
+                `SELECT * FROM ${tableName}` +
+                orderBy +
+                ' LIMIT ? OFFSET ?'
 
-                {
+            const result =
+                await this.runQuery(sql, {
 
                     parameters: [
                         pageSize + 1,
                         offset
                     ]
-                }
-            )
+                })
 
             const hasNextPage =
                 result.rows.length > pageSize
@@ -1053,9 +1171,9 @@ export class MySQLDriver implements DatabaseDriver {
         })
     }
 
-    // -----------------------------------------
-    // Transactions
-    // -----------------------------------------
+    // =========================================
+    // TRANSACTIONS
+    // =========================================
 
     async beginTransaction(): Promise<void> {
 
@@ -1075,19 +1193,6 @@ export class MySQLDriver implements DatabaseDriver {
 
         await this.executeQuery(
             'ROLLBACK'
-        )
-    }
-
-    // -----------------------------------------
-    // SQL identifiers
-    // -----------------------------------------
-
-    quoteIdentifier(
-        identifier: string
-    ): string {
-
-        return quoteMySQLIdentifier(
-            identifier
         )
     }
 }

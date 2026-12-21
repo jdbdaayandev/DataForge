@@ -1,6 +1,7 @@
 import type {
     DatabaseEngine,
-    ConnectionStatus
+    ConnectionStatus,
+    ColumnInfo
 } from '@shared/types/database.types'
 
 export type {
@@ -21,6 +22,7 @@ export type ExplorerNodeType =
     | 'event'
     | 'index'
     | 'column'
+    | 'foreignKey'
 
 export type ExplorerFolderType =
     | 'tables'
@@ -29,31 +31,30 @@ export type ExplorerFolderType =
     | 'procedures'
     | 'triggers'
     | 'events'
+    | 'columns'
+    | 'indexes'
+    | 'foreignKeys'
 
 export interface ExplorerNode {
 
     id: string
-
     name: string
-
     type: ExplorerNodeType
 
     engine?: DatabaseEngine
-
     status?: ConnectionStatus
 
     connectionId?: string
-
     databaseName?: string
-
     schemaName?: string
+    tableName?: string
 
     folderType?: ExplorerFolderType
 
+    column?: ColumnInfo
+
     isSystem?: boolean
-
     isLoading?: boolean
-
     isLoaded?: boolean
 
     error?: string

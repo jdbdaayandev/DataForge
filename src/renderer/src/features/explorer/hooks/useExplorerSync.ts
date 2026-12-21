@@ -17,6 +17,10 @@ import {
 } from '../stores/metadata.store'
 
 import {
+    useStructureStore
+} from '../stores/structure.store'
+
+import {
     buildExplorerTree
 } from '../utils/metadata.utils'
 
@@ -31,25 +35,84 @@ export function useExplorerSync(): void {
                     .getState()
                     .connections
 
-            const { sessions, pendingIds } =
-                useConnectionSessionStore.getState()
+            const {
+                sessions,
+                pendingIds
+            } = useConnectionSessionStore
+                .getState()
 
             const metadata =
                 useMetadataStore
                     .getState()
                     .connections
 
+            const structures =
+                useStructureStore
+                    .getState()
+                    .entries
+
+            const nodes =
+                buildExplorerTree(
+
+                    profiles,
+
+                    sessions,
+
+                    metadata,
+
+                    pendingIds,
+
+                    structures
+                )
+
             useExplorerStore
                 .getState()
-                .setNodes(
+                .setNodes(nodes)
+        }
 
-                    buildExplorerTree(
-                        profiles,
-                        sessions,
-                        metadata,
-                        pendingIds
-                    )
+        function expandConnection(
+            connectionId: string
+        ): void {
+
+            const explorer =
+                useExplorerStore.getState()
+
+            if (
+                !explorer.expandedIds.includes(
+                    connectionId
                 )
+            ) {
+
+                explorer.toggleExpanded(
+                    connectionId
+                )
+            }
+        }
+
+        function loadConnectedProfiles(): void {
+
+            const profiles =
+                useConnectionsStore
+                    .getState()
+                    .connections
+
+            const sessions =
+                useConnectionSessionStore
+                    .getState()
+                    .sessions
+
+            for (const profile of profiles) {
+
+                if (
+                    sessions[profile.id]?.status ===
+                    'connected'
+                ) {
+
+                    void useMetadataStore
+                        .getState()
+                        .loadDatabases(profile.id)
+                }
+            }
         }
 
         const unsubscribeProfiles =
@@ -61,29 +124,39 @@ export function useExplorerSync(): void {
                         previous.connections
                     ) return
 
-                    const ids = new Set(
-                        state.connections.map(
-                            profile => profile.id
+                    const currentIds =
+                        new Set(
+                            state.connections.map(
+                                profile => profile.id
+                            )
                         )
-                    )
 
                     for (
-                        const id of Object.keys(
-                            useMetadataStore
-                                .getState()
-                                .connections
-                        )
+                        const profile
+                        of previous.connections
                     ) {
 
-                        if (!ids.has(id)) {
+                        if (
+                            !currentIds.has(profile.id)
+                        ) {
 
                             useMetadataStore
                                 .getState()
-                                .clearConnection(id)
+                                .clearConnection(
+                                    profile.id
+                                )
+
+                            useStructureStore
+                                .getState()
+                                .clearConnection(
+                                    profile.id
+                                )
                         }
                     }
 
                     synchronize()
+
+                    loadConnectedProfiles()
                 }
             )
 
@@ -93,49 +166,64 @@ export function useExplorerSync(): void {
 
                     const ids = new Set([
 
-                        ...Object.keys(state.sessions),
+                        ...Object.keys(
+                            state.sessions
+                        ),
 
-                        ...Object.keys(previous.sessions)
+                        ...Object.keys(
+                            previous.sessions
+                        )
                     ])
 
                     for (const id of ids) {
 
-                        const currentStatus =
-                            state.sessions[id]?.status
+                        const current =
+                            state.sessions[id]
 
-                        const previousStatus =
-                            previous.sessions[id]?.status
+                        const old =
+                            previous.sessions[id]
 
-                        if (
-                            currentStatus === 'connected' &&
-                            previousStatus !== 'connected'
-                        ) {
+                        const wasConnected =
+                            old?.status === 'connected'
 
-                            synchronize()
+                        const isConnected =
+                            current?.status === 'connected'
 
-                            const explorer =
-                                useExplorerStore.getState()
+                        const newSession =
 
-                            if (
-                                !explorer.expandedIds.includes(id)
-                            ) {
+                            isConnected &&
 
-                                explorer.toggleExpanded(id)
-                            }
+                            (
 
-                            void useMetadataStore
-                                .getState()
-                                .loadDatabases(id)
-                        }
+                                !wasConnected ||
+
+                                current?.connectedAt !==
+                                old?.connectedAt
+                            )
 
                         if (
-                            previousStatus === 'connected' &&
-                            currentStatus !== 'connected'
+                            wasConnected &&
+                            (!isConnected || newSession)
                         ) {
 
                             useMetadataStore
                                 .getState()
                                 .clearConnection(id)
+
+                            useStructureStore
+                                .getState()
+                                .clearConnection(id)
+                        }
+
+                        if (newSession) {
+
+                            synchronize()
+
+                            expandConnection(id)
+
+                            void useMetadataStore
+                                .getState()
+                                .loadDatabases(id)
                         }
                     }
 
@@ -148,24 +236,14 @@ export function useExplorerSync(): void {
                 synchronize
             )
 
+        const unsubscribeStructures =
+            useStructureStore.subscribe(
+                synchronize
+            )
+
         synchronize()
 
-        const sessions =
-            useConnectionSessionStore
-                .getState()
-                .sessions
-
-        for (const session of Object.values(sessions)) {
-
-            if (session.status === 'connected') {
-
-                void useMetadataStore
-                    .getState()
-                    .loadDatabases(
-                        session.connectionId
-                    )
-            }
-        }
+        loadConnectedProfiles()
 
         return () => {
 
@@ -174,6 +252,8 @@ export function useExplorerSync(): void {
             unsubscribeSessions()
 
             unsubscribeMetadata()
+
+            unsubscribeStructures()
         }
 
     }, [])

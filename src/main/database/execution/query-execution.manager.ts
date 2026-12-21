@@ -1,3 +1,6 @@
+import { parseSqlScript } from '@shared/utils/sql-script.parser'
+import type { QueryBatchResult } from '@shared/types/query-batch.types'
+import { executeMySQLBatch } from './mysql-batch.executor'
 import type { ConnectionConfig } from '@shared/types/database.types'
 import type { QueryExecutionOutcome, QueryCancellationResult } from '@shared/types/query-execution.types'
 import { validateQueryExecution } from './query-execution.validator'
@@ -22,6 +25,24 @@ export class QueryExecutionManager {
         const entry = this.registry.register(request, ownerId)
         try {
             return await executeMySQLQuery(config, entry, () => {
+                if (this.closed) throw new Error('Execution manager is shutting down.')
+                this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+            })
+        } finally {
+            this.registry.release(entry)
+        }
+    }
+
+    async runBatch(ownerId: number, input: unknown): Promise<QueryBatchResult> {
+        if (this.closed) throw new Error('Execution manager is shutting down.')
+        const request = validateQueryExecution(input)
+        const statements = parseSqlScript(request.sql)
+        if (!statements.length) throw new Error('No executable statements.')
+        const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+        if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
+        const entry = this.registry.register(request, ownerId)
+        try {
+            return await executeMySQLBatch(config, entry, statements, () => {
                 if (this.closed) throw new Error('Execution manager is shutting down.')
                 this.resolveConfig(request.connectionId, request.expectedConnectedAt)
             })

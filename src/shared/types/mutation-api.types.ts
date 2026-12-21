@@ -1,10 +1,19 @@
 import type {
+
     MutationRequest,
+
     MutationResult,
+
     MutationErrorCode
+
 } from './mutation.types'
 
+// =========================================
+// Mutation failure
+// =========================================
+
 export interface MutationFailure {
+
     code: MutationErrorCode
 
     message: string
@@ -14,20 +23,37 @@ export interface MutationFailure {
     requiresVerification: boolean
 }
 
+// =========================================
+// Mutation response
+// =========================================
+
 export type MutationResponse =
+
     | {
         success: true
         data: MutationResult
     }
+
     | {
         success: false
         error: MutationFailure
     }
 
+// =========================================
+// Mutation API
+// =========================================
+
 export interface MutationAPI {
-    save(
+
+    save: (
+
         connectionId: string,
+
         request: MutationRequest,
-        expectedConnectedAt: number
-    ): Promise<MutationResponse>
+
+        expectedConnectedAt: number,
+
+        requestId: string
+
+    ) => Promise<MutationResponse>
 }

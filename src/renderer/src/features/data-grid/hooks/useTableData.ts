@@ -1,6 +1,6 @@
 import {
     useCallback,
-    useEffect,
+    useLayoutEffect,
     useState
 } from 'react'
 
@@ -37,6 +37,8 @@ interface TableDataState {
     requestKey: string
 
     result: TableDataResult | null
+
+    snapshotId: string | null
 
     loadedConnectedAt: number | null
 
@@ -165,6 +167,8 @@ export function useTableData(
 
             result: null,
 
+            snapshotId: null,
+
             loadedConnectedAt: null,
 
             isLoading: false,
@@ -209,7 +213,7 @@ export function useTableData(
     // Retrieve table records
     // -------------------------------------
 
-    useEffect(() => {
+    useLayoutEffect(() => {
 
         if (
             !canLoad ||
@@ -217,6 +221,14 @@ export function useTableData(
             !databaseName ||
             typeof connectedAt !== 'number'
         ) {
+            setState({
+                requestKey,
+                result: null,
+                snapshotId: null,
+                loadedConnectedAt: null,
+                isLoading: false,
+                error: null
+            })
             return
         }
 
@@ -240,6 +252,8 @@ export function useTableData(
             requestKey,
 
             result: null,
+
+            snapshotId: null,
 
             loadedConnectedAt: null,
 
@@ -300,6 +314,8 @@ export function useTableData(
 
                         result: null,
 
+                        snapshotId: null,
+
                         loadedConnectedAt: null,
 
                         isLoading: false,
@@ -316,6 +332,8 @@ export function useTableData(
                     requestKey,
 
                     result,
+
+                    snapshotId: globalThis.crypto.randomUUID(),
 
                     loadedConnectedAt:
                         expectedConnectedAt,
@@ -336,6 +354,8 @@ export function useTableData(
                     requestKey,
 
                     result: null,
+
+                    snapshotId: null,
 
                     loadedConnectedAt: null,
 
@@ -412,7 +432,13 @@ export function useTableData(
 
             : null
 
+    const snapshotId = isCurrent && result
+        ? state.snapshotId
+        : null
+
     const isSnapshotCurrent =
+
+        snapshotId !== null &&
 
         result !== null &&
 
@@ -452,6 +478,14 @@ export function useTableData(
 
     const refresh = useCallback(() => {
 
+        setState(previous => ({
+            ...previous,
+            result: null,
+            snapshotId: null,
+            loadedConnectedAt: null,
+            isLoading: true,
+            error: null
+        }))
         setRevision(previous => previous + 1)
 
     }, [])
@@ -603,6 +637,8 @@ export function useTableData(
         connectedAt,
 
         loadedConnectedAt,
+
+        snapshotId,
 
         isSnapshotCurrent,
 

@@ -47,6 +47,8 @@ import {
 } from '@/features/data-grid/hooks/useRecordMutations'
 
 import { useWorkspaceLockStore } from '@/features/workspace/stores/workspace-lock.store'
+import { useDraftGenerationStore } from '@/features/data-grid/stores/draft-generation.store'
+import { matchesDraftGeneration } from '@/features/data-grid/utils/draft-generation.utils'
 import { useSaveChanges } from '@/features/data-grid/hooks/useSaveChanges'
 import { useMutationGuardStore } from '@/features/data-grid/stores/mutation-guard.store'
 import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
@@ -148,6 +150,7 @@ export default function TableDataPanel({
         isPending,
         loadedConnectedAt,
         isSnapshotCurrent,
+        snapshotId,
 
         page,
         pageSize,
@@ -155,7 +158,7 @@ export default function TableDataPanel({
         canGoPrevious,
         canGoNext,
 
-        requestKey,
+        requestKey: loadRequestKey,
 
         refresh,
         goToPage,
@@ -164,6 +167,9 @@ export default function TableDataPanel({
         nextPage,
         changePageSize
     } = useTableData(node)
+
+    // Scope row-indexed drafts and metadata to the actual loaded dataset.
+    const requestKey = JSON.stringify([loadRequestKey, snapshotId])
 
     const density = usePreferencesStore(
         state =>
@@ -446,6 +452,19 @@ export default function TableDataPanel({
                 inspectedMap.has(column.name)
         )
 
+    const generation = useDraftGenerationStore(state => state.generations[tabId])
+
+    const generationContext = useMemo(() => {
+        if (!connectionId || !snapshotId || loadedConnectedAt === null ||
+            !isSnapshotCurrent || !metadataReady) return null
+        return { tabId, requestKey, snapshotId, connectionId, connectedAt: loadedConnectedAt }
+    }, [tabId, requestKey, snapshotId, connectionId, loadedConnectedAt,
+        isSnapshotCurrent, metadataReady])
+
+    const generationReady = Boolean(generation && generationContext &&
+        matchesDraftGeneration(generation, generationContext) &&
+        generation.status === 'active' && generation.requestId === null)
+
     const editEnabled =
         metadataReady &&
         writableColumns.size > 0
@@ -455,12 +474,13 @@ export default function TableDataPanel({
         metadata,
         writableColumns,
 
-        enabled: editEnabled,
+        enabled: editEnabled && generationReady,
 
         requestKey
     })
 
     const canInsertRecords =
+        generationReady &&
         metadataReady &&
         !edits.staleDraft &&
         insertColumns.some(
@@ -480,6 +500,7 @@ export default function TableDataPanel({
     // when the save engine is implemented.
 
     const canDeleteRecords =
+        generationReady &&
         metadataReady &&
         edits.hasPrimaryKey &&
         !edits.staleDraft
@@ -498,6 +519,10 @@ export default function TableDataPanel({
         edits.staleDraft ||
         mutations.staleDraft
 
+    const hasChanges = edits.hasChanges || mutations.hasChanges
+    const isEditing = edits.editingCell !== null || mutations.insertDialogOpen
+
+
     const blockedReason = useMutationGuardStore(state =>
         connectionId ? state.blockedConnections[connectionId] : undefined
     )
@@ -508,17 +533,35 @@ export default function TableDataPanel({
 
     const workspaceLock = useWorkspaceLockStore(state => state.locks[tabId])
 
+    useEffect(() => {
+        if (!generationContext || hasChanges || isEditing || staleDraft) return
+        if (useWorkspaceLockStore.getState().isLocked(tabId)) return
+        const guard = useMutationGuardStore.getState()
+        if (guard.isBlocked(generationContext.connectionId) ||
+            guard.activeConnections.includes(generationContext.connectionId)) return
+        const store = useDraftGenerationStore.getState()
+        const existing = store.getGeneration(tabId)
+        // Never recreate a consumed generation on the same snapshot.
+        if (existing?.snapshotId === generationContext.snapshotId) return
+        store.initialize(generationContext)
+    }, [generationContext, hasChanges, isEditing, staleDraft, tabId, workspaceLock, blockedReason, connectionSaving, generation])
+
+
     const save = useSaveChanges({
         tabId,
         getCurrentContext: () => {
             if (!connectionId || loadedConnectedAt === null ||
-                !isSnapshotCurrent || staleDraft || !metadataReady) return null
+                !isSnapshotCurrent || staleDraft || !metadataReady || !generationContext) return null
+            const currentGeneration = useDraftGenerationStore.getState().getGeneration(tabId)
+            if (!currentGeneration || !matchesDraftGeneration(currentGeneration, generationContext) ||
+                !['active', 'saving', 'committed'].includes(currentGeneration.status)) return null
             const store = useConnectionSessionStore.getState()
             const session = store.sessions[connectionId]
             if (session?.status !== 'connected' ||
                 session.connectedAt !== loadedConnectedAt ||
                 store.pendingIds.includes(connectionId)) return null
-            return { connectionId, connectedAt: loadedConnectedAt, requestKey }
+            return { connectionId, connectedAt: loadedConnectedAt, requestKey,
+                snapshotId: generationContext.snapshotId, generationId: currentGeneration.id }
         },
         onSuccess: () => {
             edits.discardChanges()
@@ -531,37 +574,45 @@ export default function TableDataPanel({
 
     const requiresVerification = Boolean(
         blockedReason || save.requiresVerification ||
-        workspaceLock?.reason === 'verification-required'
+        workspaceLock?.reason === 'verification-required' ||
+        generation?.status === 'verification-required'
     )
     const interactionLocked = save.isOpen || save.isSaving || connectionSaving ||
         workspaceLock?.reason === 'saving'
-    const mutationLocked = interactionLocked || requiresVerification || Boolean(workspaceLock)
+    const mutationLocked = interactionLocked || requiresVerification || Boolean(workspaceLock) ||
+        generation?.status === 'saving' || generation?.status === 'committed'
     const verificationMessage = blockedReason ?? workspaceLock?.message ?? save.error
 
     function isLiveMutationLocked(): boolean {
         const guard = useMutationGuardStore.getState()
-        return mutationLocked || useWorkspaceLockStore.getState().isLocked(tabId) ||
+        return mutationLocked || useDraftGenerationStore.getState().isLocked(tabId) || useWorkspaceLockStore.getState().isLocked(tabId) ||
             Boolean(connectionId && (guard.isBlocked(connectionId) ||
                 guard.activeConnections.includes(connectionId)))
     }
 
+    function canMutateCurrentGeneration(): boolean {
+        if (isLiveMutationLocked() || !generationContext || !generationReady || !generation) return false
+        const store = useDraftGenerationStore.getState()
+        const current = store.getGeneration(tabId)
+        const sessions = useConnectionSessionStore.getState()
+        const session = sessions.sessions[generationContext.connectionId]
+        return Boolean(current && current.id === generation.id &&
+            matchesDraftGeneration(current, generationContext) &&
+            store.canSave(tabId, current.id) && session?.status === 'connected' &&
+            session.connectedAt === generationContext.connectedAt &&
+            !sessions.pendingIds.includes(generationContext.connectionId))
+    }
+
     const editable =
+        generationReady &&
         !mutationLocked &&
         editEnabled &&
         edits.hasPrimaryKey &&
         !staleDraft &&
         !mutations.insertDialogOpen
 
-    const hasChanges =
-        edits.hasChanges ||
-        mutations.hasChanges
-
-    const isEditing =
-        edits.editingCell !== null ||
-        mutations.insertDialogOpen
-
     const canSave = Boolean(
-        MUTATION_WRITES_ENABLED && connectionId && tableReference && result &&
+        MUTATION_WRITES_ENABLED && generationReady && connectionId && tableReference && result &&
         loadedConnectedAt !== null && isSnapshotCurrent && metadataReady &&
         hasChanges && !isEditing && !staleDraft && !mutationLocked
     )
@@ -674,6 +725,8 @@ export default function TableDataPanel({
     } else if (!metadataReady) {
         readOnlyReason =
             'Unable to verify table metadata.'
+    } else if (!generationReady) {
+        readOnlyReason = 'Waiting for an eligible draft generation.'
     } else if (!edits.hasPrimaryKey) {
         readOnlyReason =
             'A primary key is required for updates and deletions.'
@@ -683,8 +736,8 @@ export default function TableDataPanel({
     }
 
     function handleSave(): void {
-        if (isLiveMutationLocked() || !canSave || !connectionId || !tableReference || !result ||
-            loadedConnectedAt === null) return
+        if (!canMutateCurrentGeneration() || !canSave || !connectionId || !tableReference || !result ||
+            loadedConnectedAt === null || !generation || !snapshotId) return
         setSaveError(null)
         try {
             const request = buildMutationRequest({
@@ -698,6 +751,8 @@ export default function TableDataPanel({
                 connectionId,
                 connectedAt: loadedConnectedAt,
                 requestKey,
+                snapshotId,
+                generationId: generation.id,
                 request
             })
         } catch (error) {
@@ -744,7 +799,7 @@ export default function TableDataPanel({
     }
 
     function handleInsert(): void {
-        if (isLiveMutationLocked()) return
+        if (!canMutateCurrentGeneration()) return
         if (
             isEditing ||
             staleDraft ||
@@ -757,7 +812,7 @@ export default function TableDataPanel({
     }
 
     function handleDelete(): void {
-        if (isLiveMutationLocked()) return
+        if (!canMutateCurrentGeneration()) return
         if (
             selectedRow === null ||
             !canDeleteSelected ||
@@ -777,7 +832,7 @@ export default function TableDataPanel({
     ): boolean {
         return (
             editable &&
-            !isLiveMutationLocked() &&
+            canMutateCurrentGeneration() &&
             !mutations.isDeleted(rowIndex) &&
             edits.canEditCell(
                 rowIndex,
@@ -849,11 +904,12 @@ export default function TableDataPanel({
 
                 canInsert={
                     canInsertRecords &&
+                    !mutationLocked &&
                     !staleDraft
                 }
 
                 canDelete={
-                    canDeleteSelected
+                    generationReady && !mutationLocked && canDeleteSelected
                 }
 
                 selectedRowDeleted={
@@ -1072,7 +1128,7 @@ export default function TableDataPanel({
                             }
 
                             onCommitEdit={
-                                value => { if (!isLiveMutationLocked()) edits.commitEdit(value) }
+                                value => { if (canMutateCurrentGeneration()) edits.commitEdit(value) }
                             }
 
                             onCancelEdit={
@@ -1178,7 +1234,7 @@ export default function TableDataPanel({
 
                     onSubmit={record => {
                         if (
-                            !isLiveMutationLocked() &&
+                            canMutateCurrentGeneration() &&
                             !staleDraft &&
                             canInsertRecords
                         ) {
@@ -1200,7 +1256,8 @@ export default function TableDataPanel({
                     error={save.error}
                     requiresVerification={requiresVerification}
                     onConfirm={() => {
-                        if (MUTATION_WRITES_ENABLED && !requiresVerification) {
+                        if (MUTATION_WRITES_ENABLED && !requiresVerification && generation &&
+                            useDraftGenerationStore.getState().canSave(tabId, generation.id)) {
                             void save.confirmSave()
                         }
                     }}

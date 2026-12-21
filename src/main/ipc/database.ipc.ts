@@ -141,7 +141,8 @@ function registerMutationHandler(): void {
             event,
             connectionId: unknown,
             request: unknown,
-            expectedConnectedAt: unknown
+            expectedConnectedAt: unknown,
+            requestId: unknown
         ): Promise<MutationResponse> => {
 
             try {
@@ -167,7 +168,8 @@ function registerMutationHandler(): void {
             return handleMutationSave(
                 connectionId,
                 request,
-                expectedConnectedAt
+                expectedConnectedAt,
+                requestId
             )
         }
     )

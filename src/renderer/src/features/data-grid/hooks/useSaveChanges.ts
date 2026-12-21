@@ -1,749 +1,173 @@
-import {
-    useEffect,
-    useRef,
-    useState
-} from 'react'
-
-import {
-    mutationService
-} from '../../../services/mutation.service'
-
-import {
-    MutationClientError
-} from '../../../services/mutation-client.error'
-
-import {
-    useMutationGuardStore
-} from '../stores/mutation-guard.store'
-
-import {
-    acquireWorkspaceSaveLock,
-    releaseWorkspaceSaveLock,
-    retainWorkspaceVerificationLock,
-    isWorkspaceSaveBlocked
-} from '../../workspace/utils/workspace-save-lock.utils'
-
-import type {
-    SaveChangesContext,
-    SaveChangesDraft,
-    SaveChangesState,
-    UseSaveChangesOptions
-} from '../types/save-changes.types'
-
-// =========================================
-// Initial state
-// =========================================
+import { useEffect, useRef, useState } from 'react'
+import { mutationService } from '../../../services/mutation.service'
+import { MutationClientError } from '../../../services/mutation-client.error'
+import { useMutationGuardStore } from '../stores/mutation-guard.store'
+import { useDraftGenerationStore } from '../stores/draft-generation.store'
+import { matchesDraftGeneration } from '../utils/draft-generation.utils'
+import { createMutationRequestId } from '../utils/mutation-request-id.utils'
+import { acquireWorkspaceSaveLock, releaseWorkspaceSaveLock, retainWorkspaceVerificationLock, isWorkspaceSaveBlocked } from '../../workspace/utils/workspace-save-lock.utils'
+import type { SaveChangesContext, SaveChangesDraft, SaveChangesState, UseSaveChangesOptions } from '../types/save-changes.types'
 
 const INITIAL_STATE: SaveChangesState = {
-
-    status: 'idle',
-
-    draft: null,
-
-    error: null,
-
-    result: null,
-
-    requiresVerification: false
+    status: 'idle', draft: null, error: null, result: null, requiresVerification: false
 }
 
-// =========================================
-// Compare database contexts
-// =========================================
-
-function contextsMatch(
-
-    expected: SaveChangesContext,
-
-    current: SaveChangesContext | null
-
-): boolean {
-
-    if (!current) {
-        return false
-    }
-
-    return (
-
-        expected.connectionId ===
-            current.connectionId &&
-
-        expected.connectedAt ===
-            current.connectedAt &&
-
-        expected.requestKey ===
-            current.requestKey
-    )
+function contextsMatch(expected: SaveChangesContext, current: SaveChangesContext | null): boolean {
+    return current !== null && expected.connectionId === current.connectionId &&
+        expected.connectedAt === current.connectedAt && expected.requestKey === current.requestKey &&
+        expected.snapshotId === current.snapshotId && expected.generationId === current.generationId
 }
 
-// =========================================
-// Save changes controller
-// =========================================
+function generationAvailable(tabId: string, draft: SaveChangesContext): boolean {
+    const store = useDraftGenerationStore.getState()
+    const generation = store.getGeneration(tabId)
+    return generation !== null && matchesDraftGeneration(generation, { ...draft, tabId }) &&
+        store.canSave(tabId, draft.generationId)
+}
 
-export function useSaveChanges({
-
-    tabId,
-
-    getCurrentContext,
-
-    onSuccess
-
-}: UseSaveChangesOptions) {
-
-    const [state, setState] =
-        useState<SaveChangesState>(
-            INITIAL_STATE
-        )
-
-    const stateRef =
-        useRef<SaveChangesState>(
-            INITIAL_STATE
-        )
-
-    const savingRef =
-        useRef(false)
-
-    const mountedRef =
-        useRef(true)
-
-    const optionsRef =
-        useRef({
-            tabId,
-            getCurrentContext,
-            onSuccess
-        })
-
-    optionsRef.current = {
-        tabId,
-        getCurrentContext,
-        onSuccess
-    }
-
-    // =====================================
-    // Component lifecycle
-    // =====================================
+export function useSaveChanges(options: UseSaveChangesOptions) {
+    const [state, setState] = useState<SaveChangesState>(INITIAL_STATE)
+    const [dialogHidden, setDialogHidden] = useState(false)
+    const stateRef = useRef<SaveChangesState>(INITIAL_STATE)
+    const savingRef = useRef(false)
+    const mountedRef = useRef(true)
+    const optionsRef = useRef(options)
+    optionsRef.current = options
 
     useEffect(() => {
-
         mountedRef.current = true
-
-        return () => {
-
-            mountedRef.current = false
-
-            // Never release an active save lock
-            // merely because the component unmounts.
-            //
-            // The transaction may still be running.
-        }
-
+        return () => { mountedRef.current = false }
     }, [])
 
-    // =====================================
-    // Update state safely
-    // =====================================
-
-    function updateState(
-        next: SaveChangesState
-    ): void {
-
+    function updateState(next: SaveChangesState): void {
         stateRef.current = next
-
-        if (mountedRef.current) {
-
-            setState(next)
-        }
+        if (mountedRef.current) setState(next)
     }
 
-    // =====================================
-    // Open confirmation dialog
-    // =====================================
-
-    function openConfirmation(
-        draft: SaveChangesDraft
-    ): boolean {
-
-        if (
-            savingRef.current ||
-            stateRef.current.requiresVerification
-        ) {
-            return false
-        }
-
-        const currentTabId =
-            optionsRef.current.tabId
-
-        if (
-            !currentTabId ||
-            isWorkspaceSaveBlocked(currentTabId)
-        ) {
-            return false
-        }
-
-        const guard =
-            useMutationGuardStore.getState()
-
-        // ---------------------------------
-        // Check unresolved transactions
-        // ---------------------------------
-
-        if (
-            guard.isBlocked(
-                draft.connectionId
-            )
-        ) {
-
-            updateState({
-
-                ...INITIAL_STATE,
-
-                status: 'verification-required',
-
-                draft,
-
-                error:
-                    'A previous transaction requires verification.',
-
-                requiresVerification: true
-            })
-
-            return false
-        }
-
-        // ---------------------------------
-        // Verify database context
-        // ---------------------------------
-
-        if (
-            !contextsMatch(
-
-                draft,
-
-                optionsRef.current.getCurrentContext()
-            )
-        ) {
-
-            updateState({
-
-                ...INITIAL_STATE,
-
-                status: 'failed',
-
-                draft,
-
-                error:
-                    'The database session or table snapshot has changed.'
-            })
-
-            return false
-        }
-
-        // ---------------------------------
-        // Validate pending operations
-        // ---------------------------------
-
-        if (
-            draft.request.operations.length === 0
-        ) {
-            return false
-        }
-
-        // Preserve an independent request snapshot.
-
-        const snapshot =
-            structuredClone(draft)
-
-        updateState({
-
-            ...INITIAL_STATE,
-
-            status: 'confirming',
-
-            draft: snapshot
-        })
-
+    function openConfirmation(draft: SaveChangesDraft): boolean {
+        const { tabId, getCurrentContext } = optionsRef.current
+        if (!mountedRef.current || savingRef.current || stateRef.current.requiresVerification ||
+            stateRef.current.status === 'confirming' || !tabId || isWorkspaceSaveBlocked(tabId)) return false
+        if (useMutationGuardStore.getState().isBlocked(draft.connectionId)) return false
+        if (!contextsMatch(draft, getCurrentContext()) || !generationAvailable(tabId, draft) ||
+            draft.request.operations.length === 0) return false
+        updateState({ ...INITIAL_STATE, status: 'confirming', draft: {
+            ...structuredClone(draft), requestId: createMutationRequestId()
+        } })
+        setDialogHidden(false)
         return true
     }
 
-    // =====================================
-    // Close confirmation dialog
-    // =====================================
-
     function closeConfirmation(): void {
-
-        if (savingRef.current) {
+        if (savingRef.current) return
+        if (stateRef.current.requiresVerification) {
+            setDialogHidden(true)
             return
         }
-
-        if (
-            stateRef.current.requiresVerification
-        ) {
-
-            // Hide the dialog without removing
-            // the unresolved transaction state.
-
-            updateState({
-
-                ...stateRef.current,
-
-                draft: null
-            })
-
-            return
-        }
-
-        updateState({
-            ...INITIAL_STATE
-        })
+        if (stateRef.current.status === 'success') return
+        updateState({ ...INITIAL_STATE })
     }
 
-    // =====================================
-    // Confirm database save
-    // =====================================
-
     async function confirmSave(): Promise<void> {
-
-        if (
-            savingRef.current ||
-            !mountedRef.current
-        ) {
+        const current = stateRef.current
+        const draft = current.draft
+        const { tabId, getCurrentContext } = optionsRef.current
+        if (savingRef.current || !mountedRef.current || !draft || !tabId ||
+            current.status !== 'confirming' || current.requiresVerification) return
+        if (!contextsMatch(draft, getCurrentContext()) || !generationAvailable(tabId, draft)) {
+            updateState({ ...current, status: 'failed', error: 'The draft changed. Cancel and review pending changes.' })
             return
         }
-
-        const currentState =
-            stateRef.current
-
-        const draft =
-            currentState.draft
-
-        const currentTabId =
-            optionsRef.current.tabId
-
-        if (
-
-            !draft ||
-
-            !currentTabId ||
-
-            currentState.requiresVerification ||
-
-            (
-                currentState.status !== 'confirming' &&
-                currentState.status !== 'failed'
-            )
-
-        ) {
-            return
-        }
-
-        // ---------------------------------
-        // 1. Validate database context
-        // ---------------------------------
-
-        if (
-            !contextsMatch(
-
-                draft,
-
-                optionsRef.current.getCurrentContext()
-            )
-        ) {
-
-            updateState({
-
-                ...currentState,
-
-                status: 'failed',
-
-                error:
-                    'The database session or table snapshot has changed. Cancel this save and review your pending changes.'
-            })
-
-            return
-        }
-
-        const guard =
-            useMutationGuardStore.getState()
-
-        // ---------------------------------
-        // 2. Check unresolved transactions
-        // ---------------------------------
-
-        if (
-            guard.isBlocked(
-                draft.connectionId
-            )
-        ) {
-
-            updateState({
-
-                ...currentState,
-
-                status: 'verification-required',
-
-                error:
-                    'A previous transaction requires verification.',
-
-                requiresVerification: true
-            })
-
-            return
-        }
-
-        // ---------------------------------
-        // 3. Acquire workspace lock
-        // ---------------------------------
-
-        const workspaceLock =
-            acquireWorkspaceSaveLock(
-                currentTabId
-            )
-
-        if (!workspaceLock) {
-
-            updateState({
-
-                ...currentState,
-
-                status: 'failed',
-
-                error:
-                    'This workspace tab is currently locked.'
-            })
-
-            return
-        }
-
-        let connectionLockAcquired = false
-
-        let retainWorkspaceLock = false
-
-        // Prevent repeated confirmation.
-
+        const guard = useMutationGuardStore.getState()
+        const generations = useDraftGenerationStore.getState()
+        if (guard.isBlocked(draft.connectionId)) return
+        const lock = acquireWorkspaceSaveLock(tabId)
+        if (!lock) return
         savingRef.current = true
+        let acquired = false
+        let begun = false
+        let retain = false
+        let committed: SaveChangesState['result'] = null
+        const ids = [tabId, draft.generationId, draft.requestId] as const
+        const connectionId = draft.connectionId
+
+        function requireVerification(message: string): void {
+            retain = true
+            guard.block(connectionId, message)
+            retainWorkspaceVerificationLock(lock!, message)
+            if (begun) generations.markVerificationRequired(...ids)
+            updateState({ ...current, status: committed ? 'success' : 'verification-required',
+                result: committed, error: message, requiresVerification: true })
+        }
 
         try {
-
-            // -----------------------------
-            // 4. Acquire connection lock
-            // -----------------------------
-
-            connectionLockAcquired =
-                guard.acquire(
-                    draft.connectionId
-                )
-
-            if (!connectionLockAcquired) {
-
-                updateState({
-
-                    ...currentState,
-
-                    status: 'failed',
-
-                    error:
-                        'Another save operation is already running or this connection is blocked.'
-                })
-
+            acquired = guard.acquire(draft.connectionId)
+            if (!acquired || !generationAvailable(tabId, draft)) {
+                updateState({ ...current, status: 'failed', error: 'The connection or draft is unavailable.' })
                 return
             }
-
-            // -----------------------------
-            // 5. Enter saving state
-            // -----------------------------
-
-            updateState({
-
-                ...currentState,
-
-                status: 'saving',
-
-                error: null,
-
-                result: null
-            })
-
-            // -----------------------------
-            // 6. Execute mutation request
-            // -----------------------------
-
-            let result:
-                SaveChangesState['result']
-
+            begun = generations.beginSave(...ids)
+            if (!begun) {
+                updateState({ ...current, status: 'failed', error: 'Unable to lock the draft generation.' })
+                return
+            }
+            updateState({ ...current, status: 'saving', error: null })
             try {
-
-                result =
-                    await mutationService.save(
-
-                        draft.connectionId,
-
-                        draft.request,
-
-                        draft.connectedAt
-                    )
-
-                if (result.committed !== true) {
-
-                    throw new MutationClientError({
-
-                        code: 'COMMIT_UNKNOWN',
-
-                        message:
-                            'The database did not confirm the transaction commit.',
-
-                        requiresVerification: true
-                    })
+                committed = await mutationService.save(draft.connectionId, draft.request, draft.connectedAt, draft.requestId)
+                if (committed.committed !== true) {
+                    committed = null
+                    throw new Error('Commit not confirmed.')
                 }
-
             } catch (error) {
-
-                // -------------------------
-                // Handle transaction failure
-                // -------------------------
-
-                const knownError =
-                    error instanceof MutationClientError
-
-                const requiresVerification =
-                    knownError
-
-                        ? error.requiresVerification
-
-                        : true
-
-                const message =
-                    knownError
-
-                        ? error.message
-
-                        : 'The transaction outcome could not be confirmed.'
-
-                if (requiresVerification) {
-
-                    retainWorkspaceLock = true
-
-                    guard.block(
-
-                        draft.connectionId,
-
-                        message
-                    )
-
-                    retainWorkspaceVerificationLock(
-
-                        workspaceLock,
-
-                        message
-                    )
+                if (error instanceof MutationClientError && !error.requiresVerification &&
+                    error.code !== 'COMMIT_UNKNOWN' && error.code !== 'ROLLBACK_FAILED' &&
+                    generations.markFailed(...ids)) {
+                    updateState({ ...current, status: 'failed', error: error.message })
+                } else {
+                    requireVerification('The transaction outcome requires verification.')
                 }
-
-                updateState({
-
-                    ...currentState,
-
-                    status: requiresVerification
-
-                        ? 'verification-required'
-
-                        : 'failed',
-
-                    error: message,
-
-                    requiresVerification
-                })
-
                 return
             }
-
-            // -----------------------------
-            // 7. Record confirmed commit
-            // -----------------------------
-
-            updateState({
-
-                ...INITIAL_STATE,
-
-                status: 'success',
-
-                result
-            })
-
-            // From this point onward, the database
-            // transaction is already committed.
-            //
-            // UI failures must never be reported as
-            // failed database transactions.
-
-            // -----------------------------
-            // 8. Verify original workspace
-            // -----------------------------
-
-            try {
-
-                const contextIsCurrent =
-
-                    mountedRef.current &&
-
-                    optionsRef.current.tabId ===
-                        currentTabId &&
-
-                    contextsMatch(
-
-                        draft,
-
-                        optionsRef.current.getCurrentContext()
-                    )
-
-                if (!contextIsCurrent) {
-
-                    throw new Error(
-                        'The original workspace context has changed.'
-                    )
-                }
-
-                // -------------------------
-                // 9. Clear committed drafts
-                // -------------------------
-
-                optionsRef.current.onSuccess(
-                    result
-                )
-
-            } catch {
-
-                // The commit succeeded, but the
-                // original draft could not be safely
-                // cleared or refreshed.
-                //
-                // Block replay until reconciliation.
-
-                const message =
-                    'Changes were committed, but the original workspace could not be reconciled. Verify the affected records before continuing.'
-
-                retainWorkspaceLock = true
-
-                guard.block(
-
-                    draft.connectionId,
-
-                    message
-                )
-
-                retainWorkspaceVerificationLock(
-
-                    workspaceLock,
-
-                    message
-                )
-
-                updateState({
-
-                    ...INITIAL_STATE,
-
-                    status: 'success',
-
-                    result,
-
-                    error: message,
-
-                    requiresVerification: true
-                })
+            // Consume synchronously before clearing any UI draft.
+            if (!generations.markCommitted(...ids)) {
+                requireVerification('Commit confirmed, but the draft could not be marked committed.')
+                return
             }
-
+            // Keep the workspace locked until the next phase verifies a fresh snapshot.
+            retain = true
+            if (!mountedRef.current || optionsRef.current.tabId !== tabId ||
+                !contextsMatch(draft, optionsRef.current.getCurrentContext())) {
+                requireVerification('Commit confirmed, but the original workspace changed.')
+                return
+            }
+            optionsRef.current.onSuccess(committed)
+            updateState({ ...current, status: 'success', result: committed, error: null })
+        } catch {
+            if (begun) requireVerification('The save lifecycle could not be safely completed.')
+            else updateState({ ...current, status: 'failed', error: 'Unable to prepare the save.' })
         } finally {
-
-            // -----------------------------
-            // 10. Release connection lock
-            // -----------------------------
-
-            if (connectionLockAcquired) {
-
-                guard.release(
-                    draft.connectionId
-                )
-            }
-
-            // -----------------------------
-            // 11. Release workspace lock
-            // -----------------------------
-
-            if (!retainWorkspaceLock) {
-
-                releaseWorkspaceSaveLock(
-                    workspaceLock
-                )
-            }
-
+            if (acquired) guard.release(draft.connectionId)
+            if (!retain) releaseWorkspaceSaveLock(lock)
             savingRef.current = false
         }
     }
 
-    // =====================================
-    // Reset completed state
-    // =====================================
-
     function reset(): void {
-
-        if (
-
-            savingRef.current ||
-
-            stateRef.current.requiresVerification ||
-
-            isWorkspaceSaveBlocked(
-                optionsRef.current.tabId
-            )
-
-        ) {
-            return
-        }
-
-        updateState({
-            ...INITIAL_STATE
-        })
+        if (savingRef.current || stateRef.current.requiresVerification ||
+            isWorkspaceSaveBlocked(optionsRef.current.tabId)) return
+        updateState({ ...INITIAL_STATE })
     }
 
-    // =====================================
-    // Public controller
-    // =====================================
-
     return {
-
         status: state.status,
-
-        request:
-            state.draft?.request ?? null,
-
+        requestId: state.draft?.requestId ?? null,
+        request: state.draft?.request ?? null,
         error: state.error,
-
         result: state.result,
-
-        requiresVerification:
-            state.requiresVerification,
-
-        isSaving:
-            state.status === 'saving',
-
-        isOpen:
-
-            state.draft !== null &&
-
-            (
-                state.status === 'confirming' ||
-
-                state.status === 'saving' ||
-
-                state.status === 'failed' ||
-
-                state.status === 'verification-required'
-            ),
-
-        openConfirmation,
-
-        closeConfirmation,
-
-        confirmSave,
-
-        reset
+        requiresVerification: state.requiresVerification,
+        isSaving: state.status === 'saving',
+        isOpen: !dialogHidden && state.draft !== null &&
+            (state.status === 'confirming' || state.status === 'saving' || state.status === 'failed' || state.status === 'verification-required'),
+        openConfirmation, closeConfirmation, confirmSave, reset
     }
 }

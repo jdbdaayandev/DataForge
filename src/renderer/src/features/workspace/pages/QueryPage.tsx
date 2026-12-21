@@ -1,220 +1,70 @@
-import {
-    useEffect,
-    useMemo,
-    useRef,
-    useState
-} from 'react'
-
+import { useEffect, useRef, useState } from 'react'
 import type { editor } from 'monaco-editor'
+import type { QueryTab } from '../types/tab.types'
+import { useTabsStore } from '../stores/tabs.store'
+import { usePreferencesStore } from '@/features/preferences/stores/preferences.store'
+import SqlEditor from '@/features/sql-editor/components/SqlEditor'
+import SqlEditorToolbar from '@/features/sql-editor/components/SqlEditorToolbar'
+import SqlEditorStatusBar from '@/features/sql-editor/components/SqlEditorStatusBar'
+import SqlResultsPanel from '@/features/sql-editor/components/SqlResultsPanel'
+import { useQueryContext } from '@/features/sql-editor/hooks/useQueryContext'
+import type { SqlEditorPosition, SqlEditorTheme } from '@/features/sql-editor/types/sql-editor.types'
 
-import type {
-    QueryTab
-} from '../types/tab.types'
-
-import {
-    useTabsStore
-} from '../stores/tabs.store'
-
-import {
-    usePreferencesStore
-} from '@/features/preferences/stores/preferences.store'
-
-import SqlEditor
-    from '@/features/sql-editor/components/SqlEditor'
-
-import SqlEditorToolbar
-    from '@/features/sql-editor/components/SqlEditorToolbar'
-
-import SqlEditorStatusBar
-    from '@/features/sql-editor/components/SqlEditorStatusBar'
-
-import SqlResultsPanel
-    from '@/features/sql-editor/components/SqlResultsPanel'
-
-import type {
-    SqlEditorPosition,
-    SqlEditorTheme
-} from '@/features/sql-editor/types/sql-editor.types'
-
-interface QueryPageProps {
-    tab: QueryTab
-}
-
-function getEditorTheme(): SqlEditorTheme {
+function getTheme(): SqlEditorTheme {
     const root = document.documentElement
-
-    return (
-        root.classList.contains('dark') ||
-        root.getAttribute('data-theme') === 'dark'
-    )
-        ? 'dark'
-        : 'light'
+    return root.classList.contains('dark') || root.dataset.theme === 'dark' ? 'dark' : 'light'
 }
 
-export default function QueryPage({
-    tab
-}: QueryPageProps): React.JSX.Element {
+export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element {
+    const instance = useRef<editor.IStandaloneCodeEditor | null>(null)
+    const body = useRef<HTMLDivElement>(null)
+    const drag = useRef<{ y: number; percent: number } | null>(null)
+    const active = useTabsStore(s => s.activeTabId === tab.id)
+    const updateQuery = useTabsStore(s => s.updateQuery)
+    const preferences = usePreferencesStore(s => s.preferences.editor)
+    const context = useQueryContext(tab, active)
+    const [ready, setReady] = useState(false)
+    const [theme, setTheme] = useState(getTheme)
+    const [wrap, setWrap] = useState<boolean | null>(null)
+    const [position, setPosition] = useState<SqlEditorPosition>({ lineNumber: 1, column: 1 })
+    const [percent, setPercent] = useState(35)
+    const [collapsed, setCollapsed] = useState(false)
+    const [maximized, setMaximized] = useState(false)
+    const wordWrap = wrap ?? preferences.wordWrap
+    const clamp = (value: number) => Math.min(75, Math.max(15, value))
 
-    const editorRef =
-        useRef<editor.IStandaloneCodeEditor | null>(null)
-
-    const updateQuery = useTabsStore(
-        state => state.updateQuery
-    )
-
-    const isActive = useTabsStore(
-        state => state.activeTabId === tab.id
-    )
-
-    const preferences = usePreferencesStore(
-        state => state.preferences.editor
-    )
-
-    const [editorReady, setEditorReady] =
-        useState(false)
-
-    const [theme, setTheme] =
-        useState<SqlEditorTheme>(getEditorTheme)
-
-    const [wrapOverride, setWrapOverride] =
-        useState<boolean | null>(null)
-
-    const [position, setPosition] =
-        useState<SqlEditorPosition>({
-            lineNumber: 1,
-            column: 1
-        })
-
-    const wordWrap =
-        wrapOverride ?? preferences.wordWrap
-
-    const lineCount = useMemo(
-        () => tab.sql.split(/\r\n|\r|\n/).length,
-        [tab.sql]
-    )
-
-    // Synchronize Monaco with the application theme.
     useEffect(() => {
-
-        const observer = new MutationObserver(() => {
-            setTheme(getEditorTheme())
-        })
-
-        observer.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ['class', 'data-theme']
-        })
-
-        setTheme(getEditorTheme())
-
+        const observer = new MutationObserver(() => setTheme(getTheme()))
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
         return () => observer.disconnect()
-
     }, [])
-
-    // Recalculate editor dimensions after tab activation.
     useEffect(() => {
-
-        if (!isActive || !editorReady) return
-
-        const frame = requestAnimationFrame(() => {
-            editorRef.current?.layout()
-        })
-
+        if (!active || !ready) return
+        const frame = requestAnimationFrame(() => instance.current?.layout())
         return () => cancelAnimationFrame(frame)
+    }, [active, ready, percent, collapsed, maximized])
 
-    }, [isActive, editorReady])
-
-    function handleMount(
-        instance: editor.IStandaloneCodeEditor
-    ): void {
-
-        editorRef.current = instance
-        setEditorReady(true)
+    function edit(sql: string) {
+        const current = useTabsStore.getState().tabs.find(t => t.id === tab.id)
+        if (current?.type === 'query' && current.sql !== sql) updateQuery(tab.id, sql)
     }
-
-    function handleChange(sql: string): void {
-
-        const current = useTabsStore
-            .getState()
-            .tabs
-            .find(item => item.id === tab.id)
-
-        if (
-            current?.type !== 'query' ||
-            current.sql === sql
-        ) {
-            return
-        }
-
-        updateQuery(tab.id, sql)
+    function command(name: string) {
+        instance.current?.trigger('toolbar', name, null)
+        instance.current?.focus()
     }
-
-    function handleUndo(): void {
-        const instance = editorRef.current
-
-        if (!instance) return
-
-        instance.trigger('toolbar', 'undo', null)
-        instance.focus()
-    }
-
-    function handleRedo(): void {
-        const instance = editorRef.current
-
-        if (!instance) return
-
-        instance.trigger('toolbar', 'redo', null)
-        instance.focus()
-    }
-
-    function handleToggleWordWrap(): void {
-        setWrapOverride(!wordWrap)
-    }
-
-    return (
-        <div
-            className="
-                flex h-full min-h-0 min-w-0
-                flex-col overflow-hidden
-            "
-        >
-            <SqlEditorToolbar
-                connectionId={tab.connectionId}
-                databaseName={tab.databaseName}
-                editorReady={editorReady}
-                wordWrap={wordWrap}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                onToggleWordWrap={handleToggleWordWrap}
-            />
-
-            <div
-                className="
-                    relative min-h-0 min-w-0
-                    flex-1 overflow-hidden
-                "
-            >
-                <SqlEditor
-                    value={tab.sql}
-                    onChange={handleChange}
-                    onMount={handleMount}
-                    onPositionChange={setPosition}
-                    theme={theme}
-                    fontSize={preferences.fontSize}
-                    tabSize={preferences.tabSize}
-                    wordWrap={wordWrap}
-                />
+    return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        <SqlEditorToolbar context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
+        <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                    <SqlEditor value={tab.sql} onChange={edit} onMount={value => { instance.current = value; setReady(true) }} onPositionChange={setPosition} theme={theme} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
+                </div>
+                <SqlEditorStatusBar position={position} lineCount={tab.sql.split(/\r\n|\r|\n/).length} characterCount={tab.sql.length} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
             </div>
-
-            <SqlEditorStatusBar
-                position={position}
-                lineCount={lineCount}
-                characterCount={tab.sql.length}
-                tabSize={preferences.tabSize}
-                wordWrap={wordWrap}
-            />
-
-            <SqlResultsPanel />
+            {!maximized && !collapsed && <div role="separator" aria-label="Resize query results" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={75} aria-valuenow={Math.round(percent)} tabIndex={0} className="flex h-2 shrink-0 touch-none cursor-row-resize items-center justify-center bg-surface hover:bg-primary/30 focus-visible:bg-primary/30" onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); drag.current = { y: e.clientY, percent }; e.currentTarget.setPointerCapture(e.pointerId) }} onPointerMove={e => { const start = drag.current; const height = body.current?.clientHeight; if (start && height) setPercent(clamp(start.percent + (start.y - e.clientY) / height * 100)) }} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setPercent(v => clamp(v + (e.key === 'ArrowUp' ? 5 : -5))) } }}><div className="h-0.5 w-8 rounded bg-muted"/></div>}
+            <div hidden={maximized} className="shrink-0 overflow-hidden" style={{ height: collapsed ? 36 : `${percent}%` }}>
+                <SqlResultsPanel collapsed={collapsed} onToggle={() => setCollapsed(v => !v)}/>
+            </div>
         </div>
-    )
+    </div>
 }

@@ -55,6 +55,8 @@ interface TabsState {
 
     updateQuery: (id: string, sql: string) => void
 
+    setQueryContext: (id: string, connectionId?: string, databaseName?: string) => void
+
     setDirty: (id: string, dirty: boolean) => void
 
     openContextMenu: (
@@ -479,6 +481,18 @@ export const useTabsStore = create<TabsState>(
         // =================================
         // Update SQL query
         // =================================
+
+        setQueryContext: (id, connectionId, databaseName) => {
+            if (!validateTabClosure([id]).allowed) return
+
+            set(state => ({
+                tabs: state.tabs.map(tab => {
+                    if (tab.id !== id || tab.type !== 'query') return tab
+                    if (tab.connectionId === connectionId && tab.databaseName === databaseName) return tab
+                    return { ...tab, connectionId, databaseName: connectionId ? databaseName : undefined }
+                })
+            }))
+        },
 
         updateQuery: (id, sql) => {
 

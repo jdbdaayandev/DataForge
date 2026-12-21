@@ -24,6 +24,10 @@ import type {
     StructureEntry
 } from '../stores/structure.store'
 
+import {
+    sortIndexes
+} from '@/features/tables/utils/index.utils'
+
 function createTableNode(
     connection: ConnectionProfile,
     table: TableInfo,
@@ -31,27 +35,28 @@ function createTableNode(
 ): ExplorerNode {
 
     const id = JSON.stringify([
-
         connection.id,
-
         table.databaseName,
-
         table.type,
-
         table.name
     ])
+
+    const reference = {
+        databaseName: table.databaseName,
+        schemaName: table.schemaName,
+        tableName: table.name
+    }
+
+    const context = {
+        connectionId: connection.id,
+        engine: connection.engine,
+        ...reference
+    }
 
     const structureKey =
         getStructureKey(
             connection.id,
-            {
-
-                databaseName: table.databaseName,
-
-                schemaName: table.schemaName,
-
-                tableName: table.name
-            }
+            reference
         )
 
     const entry =
@@ -60,15 +65,16 @@ function createTableNode(
     const columns =
         entry?.data?.columns ?? []
 
+    const indexes =
+        entry?.data?.indexes ?? []
+
     const columnNodes: ExplorerNode[] =
         [...columns]
-
             .sort(
                 (a, b) =>
                     a.ordinalPosition -
                     b.ordinalPosition
             )
-
             .map(column => ({
 
                 id: JSON.stringify([
@@ -81,51 +87,76 @@ function createTableNode(
 
                 type: 'column',
 
-                engine: connection.engine,
-
-                connectionId: connection.id,
-
-                databaseName: table.databaseName,
-
-                schemaName: table.schemaName,
-
-                tableName: table.name,
+                ...context,
 
                 column
             }))
 
-    const children: ExplorerNode[] =
-        entry?.isLoaded
-            ? [
+    const indexNodes: ExplorerNode[] =
+        sortIndexes(indexes).map(index => ({
 
-                {
+            id: JSON.stringify([
+                id,
+                'index',
+                index.name
+            ]),
 
-                    id: JSON.stringify([
-                        id,
-                        'columns'
-                    ]),
+            name: index.name,
 
-                    name:
-                        `Columns (${columns.length})`,
+            type: 'index',
 
-                    type: 'folder',
+            ...context,
 
-                    folderType: 'columns',
+            index
+        }))
 
-                    connectionId: connection.id,
+    const children: ExplorerNode[] = []
 
-                    databaseName: table.databaseName,
+    if (entry?.isLoaded) {
 
-                    schemaName: table.schemaName,
+        children.push({
 
-                    tableName: table.name,
+            id: JSON.stringify([
+                id,
+                'columns'
+            ]),
 
-                    isLoaded: true,
+            name: `Columns (${columns.length})`,
 
-                    children: columnNodes
-                }
-            ]
-            : []
+            type: 'folder',
+
+            folderType: 'columns',
+
+            ...context,
+
+            isLoaded: true,
+
+            children: columnNodes
+        })
+
+        if (table.type === 'table') {
+
+            children.push({
+
+                id: JSON.stringify([
+                    id,
+                    'indexes'
+                ]),
+
+                name: `Indexes (${indexes.length})`,
+
+                type: 'folder',
+
+                folderType: 'indexes',
+
+                ...context,
+
+                isLoaded: true,
+
+                children: indexNodes
+            })
+        }
+    }
 
     return {
 
@@ -135,15 +166,7 @@ function createTableNode(
 
         type: table.type,
 
-        engine: connection.engine,
-
-        connectionId: connection.id,
-
-        databaseName: table.databaseName,
-
-        schemaName: table.schemaName,
-
-        tableName: table.name,
+        ...context,
 
         isLoading:
             entry?.isLoading ?? false,
@@ -166,11 +189,8 @@ function createDatabaseNode(
 ): ExplorerNode {
 
     const id = JSON.stringify([
-
         connection.id,
-
         'database',
-
         database.name
     ])
 
@@ -196,9 +216,7 @@ function createDatabaseNode(
     const children: ExplorerNode[] =
         entry?.isLoaded
             ? [
-
                 {
-
                     id: JSON.stringify([
                         id,
                         'tables'
@@ -226,9 +244,7 @@ function createDatabaseNode(
                         )
                     )
                 },
-
                 {
-
                     id: JSON.stringify([
                         id,
                         'views'
@@ -361,13 +377,9 @@ export function buildExplorerTree(
                         database =>
 
                             createDatabaseNode(
-
                                 connection,
-
                                 database,
-
                                 connectionMetadata,
-
                                 structures
                             )
                     )

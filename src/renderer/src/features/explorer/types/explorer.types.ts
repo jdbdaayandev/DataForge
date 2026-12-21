@@ -1,7 +1,8 @@
 import type {
     DatabaseEngine,
     ConnectionStatus,
-    ColumnInfo
+    ColumnInfo,
+    IndexInfo
 } from '@shared/types/database.types'
 
 export type {
@@ -36,7 +37,6 @@ export type ExplorerFolderType =
     | 'foreignKeys'
 
 export interface ExplorerNode {
-
     id: string
     name: string
     type: ExplorerNodeType
@@ -52,6 +52,7 @@ export interface ExplorerNode {
     folderType?: ExplorerFolderType
 
     column?: ColumnInfo
+    index?: IndexInfo
 
     isSystem?: boolean
     isLoading?: boolean
@@ -63,10 +64,7 @@ export interface ExplorerNode {
 }
 
 export interface ExplorerContextMenuState {
-
     node: ExplorerNode
-
     x: number
-
     y: number
 }

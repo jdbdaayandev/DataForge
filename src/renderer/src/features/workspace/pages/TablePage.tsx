@@ -22,6 +22,9 @@ import type {
 import TableStructurePanel
     from '@/features/tables/components/TableStructurePanel'
 
+import TableIndexesPanel
+    from '@/features/tables/components/TableIndexesPanel'
+
 type TableSection =
     | 'data'
     | 'structure'
@@ -30,42 +33,35 @@ type TableSection =
     | 'sql'
 
 interface TablePageProps {
-
     tab: TableTab
 }
 
 const sections = [
-
     {
         id: 'data',
         label: 'Data',
         icon: Table2
     },
-
     {
         id: 'structure',
         label: 'Structure',
         icon: Columns3
     },
-
     {
         id: 'indexes',
         label: 'Indexes',
         icon: ListTree
     },
-
     {
         id: 'foreignKeys',
         label: 'Foreign Keys',
         icon: Link2
     },
-
     {
         id: 'sql',
         label: 'SQL',
         icon: FileCode
     }
-
 ] as const
 
 export default function TablePage({
@@ -100,7 +96,7 @@ export default function TablePage({
                 'Table structure',
 
             indexes:
-                'Index management will be implemented in Phase 3.3.',
+                'Table indexes',
 
             foreignKeys:
                 'Foreign key information will be implemented in Phase 3.4.',
@@ -123,19 +119,47 @@ export default function TablePage({
                 </div>
 
                 <h3 className="text-sm font-semibold">
-
                     {current?.label}
-
                 </h3>
 
                 <p className="max-w-sm text-center text-xs text-muted">
-
                     {messages[section]}
-
                 </p>
 
             </div>
         )
+    }
+
+    function renderContent(): React.JSX.Element {
+
+        switch (section) {
+
+            case 'structure':
+
+                return (
+
+                    <TableStructurePanel
+                        key={node.id}
+                        node={node}
+                    />
+
+                )
+
+            case 'indexes':
+
+                return (
+
+                    <TableIndexesPanel
+                        key={node.id}
+                        node={node}
+                    />
+
+                )
+
+            default:
+
+                return renderPlaceholder()
+        }
     }
 
     return (
@@ -158,14 +182,12 @@ export default function TablePage({
                 <div className="min-w-0">
 
                     <h2 className="truncate text-sm font-semibold">
-
                         {node.name}
-
                     </h2>
 
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
 
-                        <Database size={11} />
+                        <Database size={11}/>
 
                         {node.databaseName}
 
@@ -174,9 +196,7 @@ export default function TablePage({
                 </div>
 
                 <span className="ml-auto rounded border border-border bg-surface px-2 py-1 text-[10px] font-medium uppercase text-muted">
-
                     {node.type}
-
                 </span>
 
             </div>
@@ -218,7 +238,7 @@ export default function TablePage({
                             )}
                         >
 
-                            <Icon size={14} />
+                            <Icon size={14}/>
 
                             {item.label}
 
@@ -241,9 +261,7 @@ export default function TablePage({
                         title="Refresh records"
                         className="rounded p-2 opacity-40"
                     >
-
-                        <RefreshCw size={14} />
-
+                        <RefreshCw size={14}/>
                     </button>
 
                     <button
@@ -252,9 +270,7 @@ export default function TablePage({
                         title="Add record"
                         className="rounded p-2 text-success opacity-40"
                     >
-
-                        <Plus size={15} />
-
+                        <Plus size={15}/>
                     </button>
 
                     <button
@@ -263,9 +279,7 @@ export default function TablePage({
                         title="Delete record"
                         className="rounded p-2 text-danger opacity-40"
                     >
-
-                        <Trash2 size={14} />
-
+                        <Trash2 size={14}/>
                     </button>
 
                     <button
@@ -274,9 +288,7 @@ export default function TablePage({
                         title="Save changes"
                         className="rounded p-2 opacity-40"
                     >
-
-                        <Save size={14} />
-
+                        <Save size={14}/>
                     </button>
 
                 </div>
@@ -290,18 +302,7 @@ export default function TablePage({
                 className="min-h-0 flex-1 overflow-hidden"
             >
 
-                {section === 'structure' ? (
-
-                    <TableStructurePanel
-                        key={node.id}
-                        node={node}
-                    />
-
-                ) : (
-
-                    renderPlaceholder()
-
-                )}
+                {renderContent()}
 
             </div>
 

@@ -39,7 +39,10 @@ export const MYSQL_QUERIES = {
             COLUMN_DEFAULT,
             ORDINAL_POSITION,
             EXTRA,
-            COLUMN_COMMENT
+            COLUMN_COMMENT,
+            CHARACTER_SET_NAME,
+            COLLATION_NAME,
+            GENERATION_EXPRESSION
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = ?
           AND TABLE_NAME = ?

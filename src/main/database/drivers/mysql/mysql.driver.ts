@@ -699,6 +699,13 @@ export class MySQLDriver implements DatabaseDriver {
             ordinalPosition:
                 Number(row.ORDINAL_POSITION),
 
+            mysqlAttributes: {
+                extra: row.EXTRA,
+                characterSet: row.CHARACTER_SET_NAME,
+                collation: row.COLLATION_NAME,
+                generationExpression: row.GENERATION_EXPRESSION
+            },
+
             comment:
                 optionalString(row.COLUMN_COMMENT)
         }))

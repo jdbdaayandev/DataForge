@@ -29,6 +29,7 @@ import type { SqlEditorPosition } from '@/features/sql-editor/types/sql-editor.t
 
 export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element {
     const [review, setReview] = useState<GuardianReview | null>(null)
+    const schemaChecking = useRef(false)
     const decision = useRef<((accepted: boolean) => void) | null>(null)
     function settleReview(accepted: boolean) {
         const resolve = decision.current
@@ -80,7 +81,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     }
     useEffect(() => { if (!active && decision.current) settleReview(false) }, [active])
     async function executeSql(batch: boolean, explain = false) {
-        if (decision.current) return
+        if (decision.current || schemaChecking.current) return
         if (((batch || explain) && useManualTransactionStore.getState().transactions[tab.id]) || !canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
         const editorInstance = instance.current
         const model = editorInstance?.getModel()
@@ -111,6 +112,11 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
             window.alert(error instanceof Error ? error.message : 'Unable to parse SQL.')
             return
         }
+        const schema = live.schemaReview
+        if (schema && (batch || explain || transaction || session.connectedAt !== schema.connectedAt || sql.trim().replace(/;$/, '').trim() !== schema.sql.trim().replace(/;$/, '').trim() || model.getValue() !== schema.sql)) {
+            window.alert('Schema review requires the original SQL, connection and a single Run outside manual transactions. Reopen the designer if needed.')
+            return
+        }
         const risk = explain ? null : analyzeSqlRisk(sql)
         const warning = (policy?.requireEnhancedReview ? 'STAGING: Review the target and consequences. ' : '') + (explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
             ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
@@ -134,6 +140,25 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         if (latest.activeTabId !== tab.id || latestTab?.type !== 'query' || latestTab.connectionId !== live.connectionId || latestTab.databaseName !== live.databaseName || latestSession?.status !== 'connected' || latestSession.connectedAt !== session.connectedAt || latestSessions.pendingIds.includes(live.connectionId) || editorInstance?.getModel() !== model || model.getVersionId() !== version) {
             window.alert('Query context changed. Review the SQL and try again.')
             return
+        }
+        if (schema) {
+            schemaChecking.current = true
+            try {
+                if (schema.original) {
+                    const result = await window.dataforge.database.metadata.structure(live.connectionId, {databaseName: live.databaseName, tableName: schema.tableName})
+                    if (!result.success || JSON.stringify(result.data) !== JSON.stringify(schema.original)) throw new Error('Schema changed or could not be verified. Reopen designer.')
+                } else {
+                    const result = await window.dataforge.database.metadata.tables(live.connectionId, live.databaseName)
+                    if (!result.success || result.data.some(t => t.name.toLowerCase() === schema.tableName.toLowerCase())) throw new Error('Table already exists or metadata could not be verified.')
+                }
+                const state = useTabsStore.getState()
+                const current = state.tabs.find(t => t.id === tab.id)
+                const sessions = useConnectionSessionStore.getState()
+                const tx = useManualTransactionStore.getState()
+                if (state.activeTabId !== tab.id || current !== latestTab || sessions.pendingIds.includes(live.connectionId) || sessions.sessions[live.connectionId]?.status !== 'connected' || sessions.sessions[live.connectionId]?.connectedAt !== schema.connectedAt || model.getVersionId() !== version || tx.busy || !tx.synchronized || tx.transactions[tab.id]) throw new Error('Context changed during schema verification.')
+            } catch (error) {
+                window.alert(String(error)); return
+            } finally { schemaChecking.current = false }
         }
         setCollapsed(false)
         setMaximized(false)

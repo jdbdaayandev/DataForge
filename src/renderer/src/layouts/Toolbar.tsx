@@ -1,3 +1,4 @@
+import TableDesignerDialog, { useTableDesigner } from '@/features/table-designer/TableDesignerDialog'
 import { Fragment, useState } from 'react'
 import { PanelLeft, Settings, Info, History, BookOpen } from 'lucide-react'
 import ToolbarButton from '@/components/common/ToolbarButton'
@@ -10,6 +11,8 @@ import QueryHistoryDialog from '@/features/query-history/components/QueryHistory
 import SavedQueriesDialog from '@/features/saved-queries/components/SavedQueriesDialog'
 
 export default function Toolbar(): React.JSX.Element {
+    const target = useTableDesigner(state => state.target)
+    const closeDesigner = useTableDesigner(state => state.close)
     const sidebarVisible = useWorkspaceStore(state => state.sidebarVisible)
     const preferencesCommand = getCommand('app.preferences')
     const [historyOpen, setHistoryOpen] = useState(false)
@@ -41,6 +44,7 @@ export default function Toolbar(): React.JSX.Element {
                 <IconButton icon={Settings} label="Preferences" disabled={preferencesCommand.enabled === false} onClick={() => { void executeCommand('app.preferences') }}/>
                 <IconButton icon={Info} label="About DataForge Studio" onClick={() => { void executeCommand('help.about') }}/>
             </div>
+            {target && <TableDesignerDialog target={target} onClose={closeDesigner}/>}
             {savedOpen && <SavedQueriesDialog onClose={() => setSavedOpen(false)}/>}
             {historyOpen && <QueryHistoryDialog onClose={() => setHistoryOpen(false)}/>}
         </div>

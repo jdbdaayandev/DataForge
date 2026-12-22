@@ -1,3 +1,4 @@
+import { useTableDesigner } from '@/features/table-designer/TableDesignerDialog'
 import {
     Plug,
     Unplug,
@@ -362,8 +363,16 @@ export const commands: Record<CommandId, Command> = {
         id: 'table.new',
         label: 'New Table',
         icon: Table2,
-        enabled: false,
-        execute: unavailable
+        enabled: true,
+        execute: () => {
+            const node = getSelectedNode()
+            const id = requireSelectedConnection()
+            const state = useConnectionSessionStore.getState()
+            const session = state.sessions[id]
+            if (!node?.databaseName || !session || session.status !== 'connected' || state.pendingIds.includes(id) || typeof session.connectedAt !== 'number') throw new Error('Select a database in a connected session first.')
+            if (session.engine !== 'mysql' && session.engine !== 'mariadb') throw new Error('Table designer currently supports MySQL and MariaDB only.')
+            if (!useTableDesigner.getState().target) useTableDesigner.getState().open({ connectionId: id, databaseName: node.databaseName, connectedAt: session.connectedAt })
+        }
     },
 
     'tools.erd': {

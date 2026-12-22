@@ -34,6 +34,9 @@ export interface ColumnRow extends RowDataPacket {
     ORDINAL_POSITION: number
     EXTRA: string
     COLUMN_COMMENT: string
+    CHARACTER_SET_NAME: string | null
+    COLLATION_NAME: string | null
+    GENERATION_EXPRESSION: string | null
 }
 
 export interface IndexRow extends RowDataPacket {

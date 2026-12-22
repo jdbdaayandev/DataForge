@@ -124,6 +124,12 @@ export interface ColumnInfo {
 
     defaultValue: string | null
     ordinalPosition: number
+    mysqlAttributes?: {
+        extra: string
+        characterSet: string | null
+        collation: string | null
+        generationExpression: string | null
+    }
 
     comment?: string
 }

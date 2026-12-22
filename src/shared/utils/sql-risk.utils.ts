@@ -50,6 +50,8 @@ export function analyzeSqlRisk(source: string): SqlRiskReport {
                 add(n, top.includes('WHERE') ? 'high' : 'critical', top.includes('WHERE') ? 'DATA_CHANGE' : 'MISSING_WHERE', top.includes('WHERE') ? 'Changes existing records. Verify the predicate and affected rows.' : 'No top-level WHERE detected. Many or all records may be affected.')
             } else if (['DROP', 'TRUNCATE'].includes(verb)) {
                 add(n, 'critical', 'DESTRUCTIVE_DDL', 'May remove data or database objects; rollback may not be possible.')
+            } else if (verb === 'ALTER' && top.some(t => ['DROP', 'MODIFY', 'CHANGE', 'RENAME'].includes(t))) {
+                add(n, 'critical', 'DESTRUCTIVE_ALTER', 'May remove data, convert values or break dependencies. Rollback may not be possible.')
             } else if (['ALTER', 'RENAME', 'CREATE', 'GRANT', 'REVOKE'].includes(verb)) {
                 add(n, 'high', 'SCHEMA_OR_ACCESS', 'Changes database structure or permissions; may implicitly commit.')
             } else if (['INSERT', 'REPLACE', 'LOAD'].includes(verb)) {

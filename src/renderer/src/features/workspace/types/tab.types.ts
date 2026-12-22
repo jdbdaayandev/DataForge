@@ -24,7 +24,15 @@ export interface TableTab extends BaseTab {
     node: ExplorerNode
 }
 
+export interface SchemaReview {
+    sql: string
+    connectedAt: number
+    tableName: string
+    original?: import("@shared/types/database.types").TableStructure
+}
+
 export interface QueryTab extends BaseTab {
+    schemaReview?: SchemaReview
     type: 'query'
     sql: string
     connectionId?: string

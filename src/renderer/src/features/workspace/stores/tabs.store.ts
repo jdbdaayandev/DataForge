@@ -25,6 +25,7 @@ import {
 // =========================================
 
 interface QueryOptions {
+    schemaReview?: QueryTab["schemaReview"]
     connectionId?: string
     databaseName?: string
     sql?: string
@@ -240,6 +241,7 @@ export const useTabsStore = create<TabsState>(
                 dirty: Boolean(options.sql),
 
                 sql: options.sql ?? '',
+                schemaReview: options.schemaReview,
 
                 connectionId:
                     options.connectionId,
@@ -497,7 +499,7 @@ export const useTabsStore = create<TabsState>(
             set(state => ({
                 tabs: state.tabs.map(tab => {
                     if (tab.id !== id || tab.type !== 'query') return tab
-                    if (tab.connectionId === connectionId && tab.databaseName === databaseName) return tab
+                    if (tab.schemaReview || (tab.connectionId === connectionId && tab.databaseName === databaseName)) return tab
                     return { ...tab, connectionId, databaseName: connectionId ? databaseName : undefined }
                 })
             }))

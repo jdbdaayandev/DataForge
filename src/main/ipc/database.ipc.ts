@@ -1,3 +1,8 @@
+import { callFunction } from '../database/metadata/function-call'
+import { dropFunction } from '../database/metadata/function-drop'
+import { createFunction } from '../database/metadata/function-create'
+import { alterFunctionComment } from '../database/metadata/function-alter'
+import type { FunctionDefinition } from '@shared/types/function-designer.types'
 import { dropProcedure } from '../database/metadata/procedure-drop'
 import { callProcedure } from '../database/metadata/procedure-call'
 import type { ProcedureCallRequest } from '../../shared/types/procedure-call.types'
@@ -5,6 +10,7 @@ import { inspectProcedureReplacement } from '../database/metadata/procedure-repl
 import { alterProcedureComment } from '../database/metadata/procedure-alter'
 import { createProcedure } from '../database/metadata/procedure-create'
 import type { ProcedureDefinition } from '../../shared/types/procedure-designer.types'
+import { loadFunctionMetadata } from '../database/metadata/function-metadata'
 import { loadProcedureMetadata } from '../database/metadata/procedure-metadata'
 import { loadViewMetadata } from '../database/metadata/view-metadata'
 import { loadTableProperties } from '../database/metadata/table-properties'
@@ -434,6 +440,43 @@ export function registerDatabaseIPC(): void {
         return protectedOperation(id, 'query', true, () => createProcedure(() => connectionManager.resolveExecutionConfig(id, epoch), definition as ProcedureDefinition))
     })
 
+    handle(CHANNELS.QUERY.CALL_FUNCTION, (rawId, epoch, database, name, expected, values, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit review required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (typeof database !== 'string' || typeof name !== 'string' || typeof expected !== 'string') throw new Error('Invalid routine request.')
+        return protectedOperation(id, 'query', true, () => callFunction(() => connectionManager.resolveExecutionConfig(id, epoch), database, name, expected, values))
+    })
+
+    handle(CHANNELS.QUERY.DROP_FUNCTION, (rawId, epoch, database, name, expected, confirmation, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit review required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (typeof database !== 'string' || typeof name !== 'string' || typeof expected !== 'string') throw new Error('Invalid routine request.')
+        if (typeof confirmation !== 'string') throw new Error('Invalid confirmation.')
+        return protectedOperation(id, 'query', true, () => dropFunction(() => connectionManager.resolveExecutionConfig(id, epoch), database, name, expected, confirmation))
+    })
+
+    handle(CHANNELS.QUERY.ALTER_FUNCTION_COMMENT, (rawId, epoch, database, functionName, expected, comment, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit functionName review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if ([database, functionName, expected, comment].some(v => typeof v !== 'string')) throw new Error('Invalid routine comment request.')
+        return protectedOperation(id, 'query', true, () => alterFunctionComment(() => connectionManager.resolveExecutionConfig(id, epoch), database as string, functionName as string, expected as string, comment as string))
+    })
+
+    handle(CHANNELS.QUERY.CREATE_FUNCTION, (rawId, epoch, definition, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit functionName review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (!definition || typeof definition !== 'object') throw new Error('Invalid functionName definition.')
+        return protectedOperation(id, 'query', true, () => createFunction(() => connectionManager.resolveExecutionConfig(id, epoch), definition as FunctionDefinition))
+    })
+
     handle(CHANNELS.METADATA.PROCEDURE_REPLACEMENT_PREFLIGHT, (rawId, epoch, database, procedure, expected) => {
         const id = validateConnectionId(rawId)
         if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
@@ -447,6 +490,14 @@ export function registerDatabaseIPC(): void {
         if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
         if (typeof procedure !== 'string' || !procedure.length || procedure.length > 255 || procedure.includes('\0')) throw new Error('Invalid procedure name.')
         return loadProcedureMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, procedure)
+    })
+
+    handle(CHANNELS.METADATA.FUNCTION_METADATA, (rawId, epoch, database, functionName) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
+        if (typeof functionName !== 'string' || !functionName.length || functionName.length > 255 || functionName.includes('\0')) throw new Error('Invalid function name.')
+        return loadFunctionMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, functionName)
     })
 
     handle(CHANNELS.METADATA.VIEW_METADATA, (rawId, epoch, database, view) => {

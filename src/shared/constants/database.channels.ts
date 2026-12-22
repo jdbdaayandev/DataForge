@@ -26,6 +26,7 @@ export const DATABASE_CHANNELS = {
         VIEW_METADATA: 'database:metadata:view-metadata',
         PROCEDURE_REPLACEMENT_PREFLIGHT: 'database:metadata:procedure-replacement-preflight',
         PROCEDURE_METADATA: 'database:metadata:procedure-metadata',
+        FUNCTION_METADATA: 'database:metadata:function-metadata',
         TABLE_PROPERTIES: 'database:metadata:table-properties',
         PROPERTIES: 'database:metadata:properties',
         CHARSETS: 'database:metadata:charsets',
@@ -44,7 +45,11 @@ export const DATABASE_CHANNELS = {
         EXECUTE: 'database:query:execute',
         DROP_PROCEDURE: 'database:query:drop-procedure',
         CALL_PROCEDURE: 'database:query:call-procedure',
+        CREATE_FUNCTION: 'database:query:create-function',
         CREATE_PROCEDURE: 'database:query:create-procedure',
+        CALL_FUNCTION: 'database:query:call-function',
+        DROP_FUNCTION: 'database:query:drop-function',
+        ALTER_FUNCTION_COMMENT: 'database:query:alter-function-comment',
         ALTER_PROCEDURE_COMMENT: 'database:query:alter-procedure-comment'
     },
 

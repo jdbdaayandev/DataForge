@@ -1,3 +1,4 @@
+import EventDesigner, { type EventTarget } from '@/features/event-designer/EventDesigner'
 import TriggerDesigner, { type TriggerTarget } from '@/features/trigger-designer/TriggerDesigner'
 import FunctionDesigner, { type FunctionTarget } from '@/features/function-designer/FunctionDesigner'
 import ProcedureDesigner, { type ProcedureTarget } from '@/features/procedure-designer/ProcedureDesigner'
@@ -139,7 +140,8 @@ function getItems(
     openViewProperties: (target: DropViewTarget) => void,
     openProcedure: (target: ProcedureTarget) => void,
     openFunction: (target: FunctionTarget) => void,
-    openTrigger: (target: TriggerTarget) => void
+    openTrigger: (target: TriggerTarget) => void,
+    openEvent: (target: EventTarget) => void
 ): ContextMenuItem[] {
 
     const connectionId =
@@ -388,6 +390,7 @@ function getItems(
             { label: 'Procedure Designer', icon: FileCode, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => { if (node.databaseName && !node.isSystem) openProcedure({ ...requireTarget(), databaseName: node.databaseName }) } },
             { label: 'Function Designer', icon: FileCode, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => { if (node.databaseName && !node.isSystem) openFunction({ ...requireTarget(), databaseName: node.databaseName }) } },
             { label: 'Trigger Designer', icon: FileCode, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => { if (node.databaseName && !node.isSystem) openTrigger({ ...requireTarget(), databaseName: node.databaseName }) } },
+            { label: 'Event Designer', icon: FileCode, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => { if (node.databaseName && !node.isSystem) openEvent({ ...requireTarget(), databaseName: node.databaseName }) } },
 
             { label: 'New View', icon: FileCode, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => { if (node.databaseName && !node.isSystem) openView({ ...requireTarget(), databaseName: node.databaseName }) } },
 
@@ -644,10 +647,11 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
     const [procedureTarget, setProcedureTarget] = useState<ProcedureTarget | null>(null)
     const [functionTarget, setFunctionTarget] = useState<FunctionTarget | null>(null)
     const [triggerTarget, setTriggerTarget] = useState<TriggerTarget | null>(null)
-    const dialogs = <>{triggerTarget && <TriggerDesigner target={triggerTarget} onClose={() => setTriggerTarget(null)} />}{functionTarget && <FunctionDesigner target={functionTarget} onClose={() => setFunctionTarget(null)} />}{procedureTarget && <ProcedureDesigner target={procedureTarget} onClose={() => setProcedureTarget(null)} />}{dropViewTarget && <DropViewDialog target={dropViewTarget} onClose={() => setDropViewTarget(null)} />}{viewPropertiesTarget && <ViewPropertiesDialog target={viewPropertiesTarget} onClose={() => setViewPropertiesTarget(null)} />}{alterViewTarget && <AlterViewDesigner target={alterViewTarget} onClose={() => setAlterViewTarget(null)} />}{viewTarget && <CreateViewDesigner target={viewTarget} onClose={() => setViewTarget(null)} />}{dropTarget && <DropTableDialog target={dropTarget} onClose={() => setDropTarget(null)} />}{tablePropertiesTarget && <TablePropertiesDialog target={tablePropertiesTarget} onClose={() => setTablePropertiesTarget(null)} />}{truncateTarget && <TruncateTableDialog target={truncateTarget} onClose={() => setTruncateTarget(null)} />}{duplicateTarget && <DuplicateTableDialog target={duplicateTarget} onClose={() => setDuplicateTarget(null)} />}{renameTarget && <RenameTableDialog target={renameTarget} onClose={() => setRenameTarget(null)} />}{propertiesTarget && <DatabasePropertiesDialog target={propertiesTarget} onClose={() => setPropertiesTarget(null)} />}{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
+    const [eventTarget, setEventTarget] = useState<EventTarget | null>(null)
+    const dialogs = <>{eventTarget && <EventDesigner target={eventTarget} onClose={() => setEventTarget(null)} />}{triggerTarget && <TriggerDesigner target={triggerTarget} onClose={() => setTriggerTarget(null)} />}{functionTarget && <FunctionDesigner target={functionTarget} onClose={() => setFunctionTarget(null)} />}{procedureTarget && <ProcedureDesigner target={procedureTarget} onClose={() => setProcedureTarget(null)} />}{dropViewTarget && <DropViewDialog target={dropViewTarget} onClose={() => setDropViewTarget(null)} />}{viewPropertiesTarget && <ViewPropertiesDialog target={viewPropertiesTarget} onClose={() => setViewPropertiesTarget(null)} />}{alterViewTarget && <AlterViewDesigner target={alterViewTarget} onClose={() => setAlterViewTarget(null)} />}{viewTarget && <CreateViewDesigner target={viewTarget} onClose={() => setViewTarget(null)} />}{dropTarget && <DropTableDialog target={dropTarget} onClose={() => setDropTarget(null)} />}{tablePropertiesTarget && <TablePropertiesDialog target={tablePropertiesTarget} onClose={() => setTablePropertiesTarget(null)} />}{truncateTarget && <TruncateTableDialog target={truncateTarget} onClose={() => setTruncateTarget(null)} />}{duplicateTarget && <DuplicateTableDialog target={duplicateTarget} onClose={() => setDuplicateTarget(null)} />}{renameTarget && <RenameTableDialog target={renameTarget} onClose={() => setRenameTarget(null)} />}{propertiesTarget && <DatabasePropertiesDialog target={propertiesTarget} onClose={() => setPropertiesTarget(null)} />}{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
     if (!contextMenu) return dialogs
 
-    const items = getItems(contextMenu.node, setDatabaseTarget, setPropertiesTarget, setExistingTarget, setRenameTarget, setDuplicateTarget, setTruncateTarget, setTablePropertiesTarget, setDropTarget, setViewTarget, setAlterViewTarget, setDropViewTarget, setViewPropertiesTarget, setProcedureTarget, setFunctionTarget, setTriggerTarget)
+    const items = getItems(contextMenu.node, setDatabaseTarget, setPropertiesTarget, setExistingTarget, setRenameTarget, setDuplicateTarget, setTruncateTarget, setTablePropertiesTarget, setDropTarget, setViewTarget, setAlterViewTarget, setDropViewTarget, setViewPropertiesTarget, setProcedureTarget, setFunctionTarget, setTriggerTarget, setEventTarget)
 
     async function handleAction(
         item: ContextMenuItem

@@ -1,7 +1,10 @@
+import { writeEvent } from '../database/metadata/event-write'
+import type { EventWriteRequest } from '@shared/types/event-write.types'
 import { dropTrigger } from '../database/metadata/trigger-drop'
 import { createTrigger } from '../database/metadata/trigger-create'
 import type { TriggerDefinition } from '@shared/types/trigger-designer.types'
 import { loadTriggerMetadata } from '../database/metadata/trigger-metadata'
+import { loadEventMetadata } from '../database/metadata/event-metadata'
 import { callFunction } from '../database/metadata/function-call'
 import { dropFunction } from '../database/metadata/function-drop'
 import { createFunction } from '../database/metadata/function-create'
@@ -491,6 +494,15 @@ export function registerDatabaseIPC(): void {
         return protectedOperation(id, 'query', true, () => createFunction(() => connectionManager.resolveExecutionConfig(id, epoch), definition as FunctionDefinition))
     })
 
+    handle(CHANNELS.QUERY.WRITE_EVENT, (rawId, epoch, request, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit event review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (!request || typeof request !== 'object') throw new Error('Invalid event request.')
+        return protectedOperation(id, 'query', true, () => writeEvent(() => connectionManager.resolveExecutionConfig(id, epoch), request as EventWriteRequest))
+    })
+
     handle(CHANNELS.QUERY.CREATE_TRIGGER, (rawId, epoch, definition, reviewed) => {
         const id = validateConnectionId(rawId)
         if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
@@ -521,6 +533,14 @@ export function registerDatabaseIPC(): void {
         if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
         if (typeof triggerName !== 'string' || !triggerName.length || triggerName.length > 255 || triggerName.includes('\0')) throw new Error('Invalid trigger name.')
         return loadTriggerMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, triggerName)
+    })
+
+    handle(CHANNELS.METADATA.EVENT_METADATA, (rawId, epoch, database, eventName) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
+        if (typeof eventName !== 'string' || !eventName.length || eventName.length > 255 || eventName.includes('\0')) throw new Error('Invalid event name.')
+        return loadEventMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, eventName)
     })
 
     handle(CHANNELS.METADATA.FUNCTION_METADATA, (rawId, epoch, database, functionName) => {

@@ -39,6 +39,7 @@ export interface DatabaseAPI {
     }
     metadata: {
         viewMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, viewName: string): Promise<IPCResult<import('./view-metadata.types').ViewMetadata>>
+        procedureReplacementPreflight(connectionId: string, epoch: number, database: string, procedure: string, expected: string): Promise<IPCResult<import('./procedure-replacement-preflight.types').ProcedureReplacementPreflight>>
         procedureMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, procedureName: string): Promise<IPCResult<import('./procedure-metadata.types').ProcedureMetadata>>
         tableProperties(connectionId: string, expectedConnectedAt: number, databaseName: string, tableName: string): Promise<IPCResult<import('./table-properties.types').TableProperties>>
         properties(connectionId: string, expectedConnectedAt: number, databaseName: string): Promise<IPCResult<import('./database-properties.types').DatabaseProperties>>
@@ -53,6 +54,9 @@ export interface DatabaseAPI {
         table(connectionId: string, table: TableReference, pagination: PaginationOptions): Promise<IPCResult<TableDataResult>>
     } & MutationAPI
     query: {
+        dropProcedure(connectionId: string, epoch: number, database: string, procedure: string, expected: string, confirmation: string, reviewed: boolean): Promise<IPCResult<{ status: 'dropped' | 'outcome-unknown'; message: string }>>
+        callProcedure(connectionId: string, epoch: number, input: import('./procedure-call.types').ProcedureCallRequest, reviewed: boolean): Promise<IPCResult<import('./procedure-call.types').ProcedureCallResult>>
+        alterProcedureComment(connectionId: string, epoch: number, database: string, procedure: string, expected: string, comment: string, reviewed: boolean): Promise<IPCResult<{ status: 'altered' | 'outcome-unknown'; message: string }>>
         createProcedure(connectionId: string, epoch: number, definition: import('./procedure-designer.types').ProcedureDefinition, reviewed: boolean): Promise<IPCResult<{ status: 'created' | 'outcome-unknown'; message: string }>>
         execute(connectionId: string, sql: string, options?: QueryOptions): Promise<IPCResult<QueryResult>>
         run(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>

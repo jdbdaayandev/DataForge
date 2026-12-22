@@ -1,3 +1,8 @@
+import { dropProcedure } from '../database/metadata/procedure-drop'
+import { callProcedure } from '../database/metadata/procedure-call'
+import type { ProcedureCallRequest } from '../../shared/types/procedure-call.types'
+import { inspectProcedureReplacement } from '../database/metadata/procedure-replacement-preflight'
+import { alterProcedureComment } from '../database/metadata/procedure-alter'
 import { createProcedure } from '../database/metadata/procedure-create'
 import type { ProcedureDefinition } from '../../shared/types/procedure-designer.types'
 import { loadProcedureMetadata } from '../database/metadata/procedure-metadata'
@@ -395,6 +400,31 @@ export function registerDatabaseIPC(): void {
     // Database metadata
     // -------------------------------------
 
+    handle(CHANNELS.QUERY.CALL_PROCEDURE, (rawId, epoch, input, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0 || reviewed !== true) throw new Error('Invalid or unreviewed call.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        return protectedOperation(id, 'query', true, () => callProcedure(() => connectionManager.resolveExecutionConfig(id, epoch), input as ProcedureCallRequest))
+    })
+
+    handle(CHANNELS.QUERY.DROP_PROCEDURE, (rawId, epoch, database, procedure, expected, confirmation, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit procedure review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if ([database, procedure, expected, confirmation].some(v => typeof v !== 'string')) throw new Error('Invalid routine confirmation request.')
+        return protectedOperation(id, 'query', true, () => dropProcedure(() => connectionManager.resolveExecutionConfig(id, epoch), database as string, procedure as string, expected as string, confirmation as string))
+    })
+
+    handle(CHANNELS.QUERY.ALTER_PROCEDURE_COMMENT, (rawId, epoch, database, procedure, expected, comment, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit procedure review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if ([database, procedure, expected, comment].some(v => typeof v !== 'string')) throw new Error('Invalid routine comment request.')
+        return protectedOperation(id, 'query', true, () => alterProcedureComment(() => connectionManager.resolveExecutionConfig(id, epoch), database as string, procedure as string, expected as string, comment as string))
+    })
+
     handle(CHANNELS.QUERY.CREATE_PROCEDURE, (rawId, epoch, definition, reviewed) => {
         const id = validateConnectionId(rawId)
         if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
@@ -402,6 +432,13 @@ export function registerDatabaseIPC(): void {
         if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
         if (!definition || typeof definition !== 'object') throw new Error('Invalid procedure definition.')
         return protectedOperation(id, 'query', true, () => createProcedure(() => connectionManager.resolveExecutionConfig(id, epoch), definition as ProcedureDefinition))
+    })
+
+    handle(CHANNELS.METADATA.PROCEDURE_REPLACEMENT_PREFLIGHT, (rawId, epoch, database, procedure, expected) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || typeof procedure !== 'string' || typeof expected !== 'string') throw new Error('Invalid preflight request.')
+        return inspectProcedureReplacement(() => connectionManager.resolveExecutionConfig(id, epoch), database, procedure, expected)
     })
 
     handle(CHANNELS.METADATA.PROCEDURE_METADATA, (rawId, epoch, database, procedure) => {

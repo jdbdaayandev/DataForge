@@ -35,6 +35,7 @@ export const databaseAPI: DatabaseAPI = {
     },
     metadata: {
         viewMetadata: (id, epoch, database, view) => ipcRenderer.invoke(CHANNELS.METADATA.VIEW_METADATA, id, epoch, database, view),
+        procedureReplacementPreflight: (id, epoch, database, procedure, expected) => ipcRenderer.invoke(CHANNELS.METADATA.PROCEDURE_REPLACEMENT_PREFLIGHT, id, epoch, database, procedure, expected),
         procedureMetadata: (id, epoch, database, procedure) => ipcRenderer.invoke(CHANNELS.METADATA.PROCEDURE_METADATA, id, epoch, database, procedure),
         tableProperties: (id, epoch, database, table) => ipcRenderer.invoke(CHANNELS.METADATA.TABLE_PROPERTIES, id, epoch, database, table),
         properties: (id, epoch, name) => ipcRenderer.invoke(CHANNELS.METADATA.PROPERTIES, id, epoch, name),
@@ -50,6 +51,9 @@ export const databaseAPI: DatabaseAPI = {
         save: (id, request, expectedConnectedAt, requestId): Promise<MutationResponse> => ipcRenderer.invoke(CHANNELS.DATA.SAVE, id, request, expectedConnectedAt, requestId)
     },
     query: {
+        dropProcedure: (id, epoch, database, procedure, expected, confirmation, reviewed) => ipcRenderer.invoke(CHANNELS.QUERY.DROP_PROCEDURE, id, epoch, database, procedure, expected, confirmation, reviewed),
+        callProcedure: (id, epoch, input, reviewed) => ipcRenderer.invoke(CHANNELS.QUERY.CALL_PROCEDURE, id, epoch, input, reviewed),
+        alterProcedureComment: (id, epoch, database, procedure, expected, comment, reviewed) => ipcRenderer.invoke(CHANNELS.QUERY.ALTER_PROCEDURE_COMMENT, id, epoch, database, procedure, expected, comment, reviewed),
         createProcedure: (id, epoch, definition, reviewed) => ipcRenderer.invoke(CHANNELS.QUERY.CREATE_PROCEDURE, id, epoch, definition, reviewed),
         execute: (id, sql, options) => ipcRenderer.invoke(CHANNELS.QUERY.EXECUTE, id, sql, options),
         run: request => ipcRenderer.invoke(EXECUTION.RUN, request),

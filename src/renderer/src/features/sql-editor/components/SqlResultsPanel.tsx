@@ -1,6 +1,7 @@
 import type { useQueryExecution } from '../hooks/useQueryExecution'
 import { useState } from 'react'
 import { Table2, MessageSquare, ChevronDown, ChevronUp, CheckCircle, AlertTriangle, LoaderCircle } from 'lucide-react'
+import ExecutionPlanPanel from './ExecutionPlanPanel'
 import SqlResultGrid from './SqlResultGrid'
 
 interface Props { execution: ReturnType<typeof useQueryExecution>; collapsed: boolean; onToggle: () => void }
@@ -13,6 +14,7 @@ export default function SqlResultsPanel({ execution, collapsed, onToggle }: Prop
     const selected = batch?.items[selectedIndex]
     const outcome = selected?.outcome ?? execution.outcome
     const result = outcome?.status === 'completed' ? outcome.result : null
+    if (execution.mode === 'explain') return <ExecutionPlanPanel execution={execution} collapsed={collapsed} onToggle={onToggle}/>
     return <section className="flex h-full min-h-0 flex-col border-t border-border">
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
             {(['results', 'messages'] as const).map(item => <button key={item} type="button" aria-pressed={section === item} onClick={() => { setSection(item); if (collapsed) onToggle() }} className={`flex h-full items-center gap-2 border-b-2 px-3 text-xs ${section === item ? 'border-primary text-primary' : 'border-transparent text-muted'}`}>{item === 'results' ? <Table2 size={14}/> : <MessageSquare size={14}/>} {item === 'results' ? 'Results' : 'Messages'}{item === 'messages' && !!result?.warnings.length && <span>({result.warnings.length})</span>}</button>)}

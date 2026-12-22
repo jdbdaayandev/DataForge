@@ -1,4 +1,4 @@
-import { Play, ListVideo, WandSparkles, Square, Save, Undo2, Redo2, WrapText, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
+import { GitBranch, Play, ListVideo, WandSparkles, Square, Save, Undo2, Redo2, WrapText, RefreshCw, Maximize2, Minimize2 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import type { useQueryContext } from '../hooks/useQueryContext'
 
@@ -8,6 +8,7 @@ interface Props {
     running: boolean
     cancelling: boolean
     canRun: boolean
+    onExplain: () => void
     onRun: () => void
     onRunAll: () => void
     onStop: () => void
@@ -24,11 +25,12 @@ interface Props {
     onToggleMaximize: () => void
 }
 
-export default function SqlEditorToolbar({ contextLocked, batchBlocked, running, cancelling, canRun, onRun, onRunAll, onStop, context, connectionId, databaseName, wordWrap, editorReady, maximized, onFormat, onUndo, onRedo, onToggleWordWrap, onToggleMaximize }: Props): React.JSX.Element {
+export default function SqlEditorToolbar({ contextLocked, batchBlocked, running, cancelling, canRun, onExplain, onRun, onRunAll, onStop, context, connectionId, databaseName, wordWrap, editorReady, maximized, onFormat, onUndo, onRedo, onToggleWordWrap, onToggleMaximize }: Props): React.JSX.Element {
     const selectClass = 'h-7 max-w-48 rounded border border-border bg-background px-2 text-xs text-foreground disabled:opacity-50'
     return <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-1 border-b border-border bg-surface px-2 py-1">
         <Button size="sm" variant="ghost" disabled={!canRun || running} onClick={onRun}><Play size={15}/>Run</Button>
         <Button size="sm" variant="ghost" disabled={!canRun || running || batchBlocked} onClick={onRunAll}><ListVideo size={15}/>Run All</Button>
+        <Button size="sm" variant="ghost" disabled={!canRun || running || batchBlocked} onClick={onExplain}><GitBranch size={15}/>Explain</Button>
         <Button size="sm" variant="ghost" disabled={!running || cancelling} onClick={onStop}><Square size={14}/>{cancelling ? 'Stopping…' : 'Stop'}</Button>
         <Button size="sm" variant="ghost" disabled><Save size={14}/>Save</Button>
         <div className="mx-1 h-5 w-px bg-border"/>

@@ -9,19 +9,20 @@ import { useWorkspaceLockStore } from '@/features/workspace/stores/workspace-loc
 export function useQueryExecution(tabId: string) {
     const pending = useRef<string | null>(null)
     const stopping = useRef(false)
+    const [mode, setMode] = useState<'query' | 'explain'>('query')
     const [running, setRunning] = useState(false)
     const [cancelling, setCancelling] = useState(false)
     const [outcome, setOutcome] = useState<QueryExecutionOutcome | null>(null)
     const [batch, setBatch] = useState<QueryBatchResult | null>(null)
     const [message, setMessage] = useState('')
     const [elapsed, setElapsed] = useState(0)
-    async function execute(input: Omit<QueryExecutionRequest, 'requestId'>, isBatch: boolean) {
+    async function execute(input: Omit<QueryExecutionRequest, 'requestId'>, isBatch: boolean, explain = false) {
         if (pending.current) return
         const requestId = crypto.randomUUID()
         const token = useWorkspaceLockStore.getState().acquire(tabId, 'saving', 'SQL execution in progress.')
         if (!token) return
         pending.current = requestId
-        setRunning(true); setOutcome(null); setBatch(null); setMessage('Executing SQL…'); setElapsed(0)
+        setMode(explain ? 'explain' : 'query'); setRunning(true); setOutcome(null); setBatch(null); setMessage(explain ? 'Retrieving execution plan…' : 'Executing SQL…'); setElapsed(0)
         const start = performance.now()
         const executedAt = Date.now()
         const historyEnabled = useQueryHistoryStore.getState().settings.enabled
@@ -32,7 +33,11 @@ export function useQueryExecution(tabId: string) {
             // Initial synchronization only; do not silently clear stale transaction tokens.
             if (!store.synchronized && !store.error) await store.refresh()
             const transactionId = useManualTransactionStore.getState().prepareExecution(tabId, input, isBatch)
-            if (isBatch) {
+            if (explain) {
+                if (transactionId) throw new Error('Explain is unavailable inside manual transactions.')
+                const response = await window.dataforge.database.query.explain({ ...input, tabId, requestId })
+                setOutcome(response.success ? response.data : { status: 'failed', message: response.error.message })
+            } else if (isBatch) {
                 const response = await window.dataforge.database.query.runBatch({ ...input, tabId, requestId, transactionId })
                 if (response.success) {
                     historyBatch = response.data
@@ -53,7 +58,7 @@ export function useQueryExecution(tabId: string) {
             pending.current = null
             setElapsed(Math.round(performance.now() - start)); setRunning(false); setCancelling(false); setMessage('')
             useWorkspaceLockStore.getState().release(tabId, token)
-            if (historyEnabled) recordQueryHistory({ ...input, tabId, requestId }, isBatch ? 'batch' : 'single', executedAt, Math.round(performance.now() - start), historyOutcome, historyBatch)
+            if (historyEnabled && !explain) recordQueryHistory({ ...input, tabId, requestId }, isBatch ? 'batch' : 'single', executedAt, Math.round(performance.now() - start), historyOutcome, historyBatch)
         }
     }
     async function cancel() {
@@ -72,5 +77,6 @@ export function useQueryExecution(tabId: string) {
     }
     const run = (input: Omit<QueryExecutionRequest, 'requestId'>) => execute(input, false)
     const runBatch = (input: Omit<QueryExecutionRequest, 'requestId'>) => execute(input, true)
-    return { running, cancelling, outcome, batch, message, elapsed, run, runBatch, cancel }
+    const explain = (input: Omit<QueryExecutionRequest, 'requestId'>) => execute(input, false, true)
+    return { mode, explain, running, cancelling, outcome, batch, message, elapsed, run, runBatch, cancel }
 }

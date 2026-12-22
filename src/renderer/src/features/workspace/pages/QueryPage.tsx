@@ -54,8 +54,8 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         const current = useTabsStore.getState().tabs.find(t => t.id === tab.id)
         if (current?.type === 'query' && current.sql !== sql) updateQuery(tab.id, sql)
     }
-    function executeSql(batch: boolean) {
-        if ((batch && useManualTransactionStore.getState().transactions[tab.id]) || !canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
+    function executeSql(batch: boolean, explain = false) {
+        if (((batch || explain) && useManualTransactionStore.getState().transactions[tab.id]) || !canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
         const editorInstance = instance.current
         const model = editorInstance?.getModel()
         const selection = editorInstance?.getSelection()
@@ -86,10 +86,10 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
             return
         }
         const preview = sql.slice(0, 2000) + (sql.length > 2000 ? '\n… (preview truncated)' : '')
-        const warning = batch
+        const warning = explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
             ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
             : 'SQL may modify data permanently.'
-        if (!window.confirm(`Execute ${count} SQL statement(s) on ${session.name} / ${live.databaseName}?\n\n${preview}\n\n${warning}`)) return
+        if (!window.confirm(` ${explain ? 'Explain' : 'Execute'} ${count} SQL statement(s) on ${session.name} / ${live.databaseName}?\n\n${preview}\n\n${warning}`)) return
         const latest = useTabsStore.getState()
         const latestTab = latest.tabs.find(t => t.id === tab.id)
         const latestSessions = useConnectionSessionStore.getState()
@@ -101,7 +101,8 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         setCollapsed(false)
         setMaximized(false)
         const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql }
-        if (batch) void execution.runBatch(input)
+        if (explain) void execution.explain(input)
+        else if (batch) void execution.runBatch(input)
         else void execution.run(input)
     }
     function run() { executeSql(false) }
@@ -140,7 +141,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         instance.current?.focus()
     }
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <SqlEditorToolbar contextLocked={contextLocked} batchBlocked={!!transaction} running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
+        <SqlEditorToolbar contextLocked={contextLocked} batchBlocked={!!transaction} running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onExplain={() => executeSql(false, true)} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
         <TransactionToolbar tabId={tab.id} active={active} running={execution.running}/>
         <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

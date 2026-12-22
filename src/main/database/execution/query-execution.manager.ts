@@ -1,3 +1,4 @@
+import { buildExplainSql } from './explain-sql.validator'
 import type { ManualTransactionManager } from './manual-transaction.manager'
 import { parseSqlScript } from '@shared/utils/sql-script.parser'
 import type { QueryBatchResult } from '@shared/types/query-batch.types'
@@ -30,6 +31,28 @@ export class QueryExecutionManager {
             return await executeMySQLQuery(config, entry, () => {
                 if (this.closed) throw new Error('Execution manager is shutting down.')
                 this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+            })
+        } finally {
+            this.registry.release(entry)
+        }
+    }
+
+    async explain(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {
+        if (this.closed) throw new Error('Execution manager is shutting down.')
+        const request = validateQueryExecution(input)
+        if (!request.tabId) throw new Error('A query tab is required.')
+        if (request.transactionId || this.manual?.route(ownerId, request)) {
+            throw new Error('Execution plans are unavailable inside manual transactions.')
+        }
+        const sql = buildExplainSql(request.sql)
+        const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+        if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
+        const entry = this.registry.register({ ...request, sql }, ownerId)
+        try {
+            return await executeMySQLQuery(config, entry, () => {
+                if (this.closed) throw new Error('Execution manager is shutting down.')
+                this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+                if (this.manual?.route(ownerId, request)) throw new Error('Transaction context changed.')
             })
         } finally {
             this.registry.release(entry)

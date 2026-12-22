@@ -31,18 +31,26 @@ export default function DatabaseDesigner({target,onClose}:{target:DatabaseTarget
         if (target.action === 'drop' || !live) return
         let cancelled = false
         setLoading(true); setLoadError(''); setCatalog([])
-        void window.dataforge.database.metadata.charsets(target.connectionId,target.connectedAt).then(result => {
+        void window.dataforge.database.metadata.charsets(target.connectionId,target.connectedAt).then(async result => {
             if (cancelled) return
             if (!result.success) throw new Error(result.error.message)
             const first = result.data.find(c => c.name === 'utf8mb4') ?? result.data[0]
             if (!first) throw new Error('Server returned no character sets.')
-            setCatalog(result.data); setCharset(first.name); setCollation(first.defaultCollation)
+            if (target.action === 'alter') {
+                const properties = await window.dataforge.database.metadata.properties(target.connectionId,target.connectedAt,target.databaseName ?? '')
+                if (cancelled) return
+                if (!properties.success) throw new Error(properties.error.message)
+                const { charset: currentCharset, collation: currentCollation } = properties.data
+                if (!result.data.some(c => c.name === currentCharset && c.collations.includes(currentCollation))) throw new Error('Current database defaults are not in the server catalog.')
+                setCharset(currentCharset); setCollation(currentCollation)
+            } else { setCharset(first.name); setCollation(first.defaultCollation) }
+            setCatalog(result.data)
         }).catch(e => { if (!cancelled) setLoadError(String(e instanceof Error ? e.message : e)) }).finally(() => { if (!cancelled) setLoading(false) })
         return () => { cancelled = true }
-    }, [target.action,target.connectionId,target.connectedAt,live])
+    }, [target.action,target.connectionId,target.connectedAt,target.databaseName,live])
     let sql='', error='' 
     try {sql=generateDatabaseDDL(target.action,name,charset,collation,catalog)} catch(e){error=e instanceof Error?e.message:String(e)}
-    const valid = Boolean(sql && live && (target.action === 'drop' ? confirmation === name : !loading && catalog.length))
+    const valid = Boolean(sql && live && (target.action === 'drop' ? confirmation === name : !loading && !loadError && catalog.length))
     function current() { const s = useConnectionSessionStore.getState(); return !s.pendingIds.includes(target.connectionId) && s.sessions[target.connectionId]?.status === 'connected' && s.sessions[target.connectionId]?.connectedAt === target.connectedAt }
     function close() { if (!busy.current) onClose() }
     async function save() {
@@ -52,7 +60,18 @@ export default function DatabaseDesigner({target,onClose}:{target:DatabaseTarget
         if (!current()) return
         busy.current = true; setSaving(true); setSaveError('')
         let completed = false
+        let dispatched = false
         try {
+            if (target.action === 'create') {
+                const databases = await window.dataforge.database.metadata.databases(target.connectionId)
+                if (!databases.success) throw new Error(databases.error.message)
+                if (databases.data.some(db => db.name === name)) throw new Error('A database with this name already exists.')
+            } else {
+                const properties = await window.dataforge.database.metadata.properties(target.connectionId,target.connectedAt,name)
+                if (!properties.success) throw new Error(properties.error.message)
+            }
+            if (!current()) throw new Error('Connection changed. Reopen this dialog.')
+            dispatched = true
             const result = await window.dataforge.database.query.run({requestId:crypto.randomUUID(), connectionId:target.connectionId, expectedConnectedAt:target.connectedAt, sql, guardianReviewed:true})
             if (!result.success) throw new Error(result.error.message)
             if (result.data.status !== 'completed') {
@@ -61,6 +80,7 @@ export default function DatabaseDesigner({target,onClose}:{target:DatabaseTarget
             }
             completed = true
             notify({type:'success',title:'Database saved',message:`${verb} database ${name} completed.`})
+            if (!current()) notify({type:'warning',title:'Refresh required',message:'Database operation completed. Reconnect and refresh to see changes.'})
             if (current()) {
                 const metadata = useMetadataStore.getState()
                 metadata.clearConnection(target.connectionId)
@@ -71,7 +91,8 @@ export default function DatabaseDesigner({target,onClose}:{target:DatabaseTarget
         } catch(e) {
             const message = e instanceof Error ? e.message : String(e)
             if (completed) notify({type:'warning',title:'Refresh required',message})
-            else {setUncertain(true);setSaveError(`${message} Verify server state before retrying.`)}
+            else if (dispatched) {setUncertain(true);setSaveError(`${message} Verify server state before retrying.`)}
+            else setSaveError(message)
         } finally {busy.current=false;setSaving(false);if(completed)onClose()}
     }
     return <dialog ref={ref} onCancel={e=>{e.preventDefault();close()}} className="no-drag m-auto w-[min(580px,95vw)] rounded-lg border border-border bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60">

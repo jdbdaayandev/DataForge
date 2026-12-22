@@ -1,3 +1,5 @@
+import DatabasePropertiesDialog, { type PropertiesTarget } from '@/features/database-management/DatabasePropertiesDialog'
+import { Info } from 'lucide-react'
 import DatabaseDesigner, { type DatabaseTarget } from '@/features/database-management/DatabaseDesigner'
 import ExistingTableDesigner from '@/features/table-designer/ExistingTableDesigner'
 import { useTableDesigner } from '@/features/table-designer/TableDesignerDialog'
@@ -112,6 +114,7 @@ function ensureInactive(id: string): void {
 function getItems(
     node: ExplorerNode,
     openDatabase: (target: DatabaseTarget) => void,
+    openProperties: (target: PropertiesTarget) => void,
     openExisting: (target: React.ComponentProps<typeof ExistingTableDesigner>["target"]) => void
 ): ContextMenuItem[] {
 
@@ -364,7 +367,9 @@ function getItems(
             ] : []),
             {
                 label: 'Database Properties',
-                disabled: true
+                icon: Info,
+                disabled: !ready || node.type !== 'database' || !node.databaseName,
+                action: () => { if (node.type === 'database' && node.databaseName) openProperties({ ...requireTarget(), databaseName: node.databaseName }) }
             },
 
             copyName
@@ -573,10 +578,11 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
 
     const [databaseTarget, setDatabaseTarget] = useState<DatabaseTarget | null>(null)
     const [existingTarget, setExistingTarget] = useState<React.ComponentProps<typeof ExistingTableDesigner>['target'] | null>(null)
-    const dialogs = <>{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
+    const [propertiesTarget, setPropertiesTarget] = useState<PropertiesTarget | null>(null)
+    const dialogs = <>{propertiesTarget && <DatabasePropertiesDialog target={propertiesTarget} onClose={() => setPropertiesTarget(null)} />}{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
     if (!contextMenu) return dialogs
 
-    const items = getItems(contextMenu.node, setDatabaseTarget, setExistingTarget)
+    const items = getItems(contextMenu.node, setDatabaseTarget, setPropertiesTarget, setExistingTarget)
 
     async function handleAction(
         item: ContextMenuItem

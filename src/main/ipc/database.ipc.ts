@@ -1,3 +1,7 @@
+import { dropTrigger } from '../database/metadata/trigger-drop'
+import { createTrigger } from '../database/metadata/trigger-create'
+import type { TriggerDefinition } from '@shared/types/trigger-designer.types'
+import { loadTriggerMetadata } from '../database/metadata/trigger-metadata'
 import { callFunction } from '../database/metadata/function-call'
 import { dropFunction } from '../database/metadata/function-drop'
 import { createFunction } from '../database/metadata/function-create'
@@ -459,6 +463,16 @@ export function registerDatabaseIPC(): void {
         return protectedOperation(id, 'query', true, () => dropFunction(() => connectionManager.resolveExecutionConfig(id, epoch), database, name, expected, confirmation))
     })
 
+    handle(CHANNELS.QUERY.DROP_TRIGGER, (rawId, epoch, database, name, expected, confirmation, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit review required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (typeof database !== 'string' || typeof name !== 'string' || typeof expected !== 'string') throw new Error('Invalid routine request.')
+        if (typeof confirmation !== 'string') throw new Error('Invalid confirmation.')
+        return protectedOperation(id, 'query', true, () => dropTrigger(() => connectionManager.resolveExecutionConfig(id, epoch), database, name, expected, confirmation))
+    })
+
     handle(CHANNELS.QUERY.ALTER_FUNCTION_COMMENT, (rawId, epoch, database, functionName, expected, comment, reviewed) => {
         const id = validateConnectionId(rawId)
         if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
@@ -477,6 +491,15 @@ export function registerDatabaseIPC(): void {
         return protectedOperation(id, 'query', true, () => createFunction(() => connectionManager.resolveExecutionConfig(id, epoch), definition as FunctionDefinition))
     })
 
+    handle(CHANNELS.QUERY.CREATE_TRIGGER, (rawId, epoch, definition, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit trigger review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (!definition || typeof definition !== 'object') throw new Error('Invalid trigger definition.')
+        return protectedOperation(id, 'query', true, () => createTrigger(() => connectionManager.resolveExecutionConfig(id, epoch), definition as TriggerDefinition))
+    })
+
     handle(CHANNELS.METADATA.PROCEDURE_REPLACEMENT_PREFLIGHT, (rawId, epoch, database, procedure, expected) => {
         const id = validateConnectionId(rawId)
         if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
@@ -490,6 +513,14 @@ export function registerDatabaseIPC(): void {
         if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
         if (typeof procedure !== 'string' || !procedure.length || procedure.length > 255 || procedure.includes('\0')) throw new Error('Invalid procedure name.')
         return loadProcedureMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, procedure)
+    })
+
+    handle(CHANNELS.METADATA.TRIGGER_METADATA, (rawId, epoch, database, triggerName) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
+        if (typeof triggerName !== 'string' || !triggerName.length || triggerName.length > 255 || triggerName.includes('\0')) throw new Error('Invalid trigger name.')
+        return loadTriggerMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, triggerName)
     })
 
     handle(CHANNELS.METADATA.FUNCTION_METADATA, (rawId, epoch, database, functionName) => {

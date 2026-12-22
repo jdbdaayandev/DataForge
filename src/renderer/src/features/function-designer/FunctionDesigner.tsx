@@ -16,9 +16,6 @@ export default function FunctionDesigner({ target, onClose }: { target: Function
     const mounted = useRef(false)
     const busy = useRef(false)
     const [design, setDesign] = useState<FunctionDefinition>({ databaseName: target.databaseName, functionName: '', parameters: [], returnType: 'INT', security: 'INVOKER', deterministic: true, returnValue: { kind: 'integer', value: '1' } })
-    const [args, setArgs] = useState<(string | null)[]>([])
-    const [results, setResults] = useState('')
-    const [confirmation, setConfirmation] = useState('')
     const [lookup, setLookup] = useState('')
     const [original, setOriginal] = useState<FunctionMetadata | null>(null)
     const [loading, setLoading] = useState(false)
@@ -49,7 +46,7 @@ export default function FunctionDesigner({ target, onClose }: { target: Function
             if (!mounted.current) return
             if (!current()) throw new Error('Connection changed. Reopen the designer.')
             if (!result.success) throw new Error(result.error.message)
-            setArgs(result.data.parameters.map(() => '')); setResults(''); setConfirmation(''); setOriginal(result.data); setComment(result.data.comment ?? '')
+            setOriginal(result.data); setComment(result.data.comment ?? '')
         } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)) }
         finally { busy.current = false; if (mounted.current) setLoading(false) }
     }
@@ -73,31 +70,6 @@ export default function FunctionDesigner({ target, onClose }: { target: Function
         } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)) }
         finally { busy.current = false; if (mounted.current) setLoading(false) }
     }
-    async function operate(drop: boolean) {
-        const snapshot = original
-        if (busy.current || uncertain || !current() || !snapshot?.createSql || (drop && confirmation !== snapshot.functionName)) return
-        if (!window.confirm(drop ? `Permanently drop ${snapshot.functionName}? Permissions and dependencies may be affected.` : `Execute ${snapshot.functionName}? This may modify data.`)) return
-        if (!current()) return
-        busy.current = true; setLoading(true); setError(''); setNotice(''); setResults('')
-        try {
-            const api = window.dataforge.database.query
-            if (drop) {
-                const result = await api.dropFunction(target.connectionId, target.connectedAt, target.databaseName, snapshot.functionName, snapshot.createSql, confirmation, true)
-                if (!mounted.current) return
-                if (!result.success) throw new Error(result.error.message)
-                setNotice(result.data.message)
-                if (result.data.status === 'dropped') setOriginal(null)
-                else setUncertain(true)
-            } else {
-                const result = await api.callFunction(target.connectionId, target.connectedAt, target.databaseName, snapshot.functionName, snapshot.createSql, args, true)
-                if (!mounted.current) return
-                if (!result.success) throw new Error(result.error.message)
-                setNotice(result.data.message); setResults(result.data.results)
-                if (result.data.status === 'outcome-unknown') setUncertain(true)
-            }
-        } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : String(e)) }
-        finally { busy.current = false; if (mounted.current) setLoading(false) }
-    }
     return <dialog ref={dialog} onCancel={e => { e.preventDefault(); close() }} className="no-drag m-auto max-h-[90vh] w-[min(950px,95vw)] overflow-auto rounded-lg border border-border bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60">
         <header className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">Function Designer</h2><span className="text-xs text-muted">{target.databaseName}</span></header>
         <p className="mb-3 text-sm text-warning">Create a new function or update an existing function comment. Body replacement is not supported.</p>
@@ -105,15 +77,6 @@ export default function FunctionDesigner({ target, onClose }: { target: Function
         <div className="mb-4 flex items-end gap-2"><div className="flex-1"><Input label="Existing function name" value={lookup} disabled={loading} onChange={e => setLookup(e.target.value)}/></div><Button variant="outline" disabled={!live || loading || !lookup.trim()} onClick={() => void load()}>Load</Button></div>
         {notice && <p role="status" className="text-sm">{notice}</p>}
         {original && <details className="mb-4 rounded border border-border p-3 text-sm"><summary>Existing function: {original.functionName}</summary><p>Returns: {original.returnDataType ?? 'Unavailable'} · Definer: {original.definer ?? 'Unavailable'}</p><p>Security: {original.security ?? 'Unavailable'} · Data access: {original.dataAccess ?? 'Unavailable'}</p>{original.parameters.map(p => <p key={p.ordinalPosition}>{p.name ?? 'Unnamed'} — {p.dataType ?? 'Unavailable'}</p>)}<div className="mt-2 h-[220px] overflow-hidden rounded border border-border"><SqlEditor value={original.createSql ?? original.body ?? '-- Definition unavailable'} onChange={() => {}} readOnly={true}/></div><div className="mt-2 flex items-end gap-2"><Input label="Routine comment" value={comment} disabled={loading} onChange={e => setComment(e.target.value)}/><Button disabled={!live || loading || uncertain || !original.createSql} onClick={() => void save(true)}>Save comment</Button></div></details>}
-        {original && <section className="mb-4 space-y-3 rounded border border-border p-3 text-sm">
-            <h3 className="font-medium">Function properties</h3>
-            <dl className="grid grid-cols-2 gap-2">{Object.entries({ Deterministic: original.deterministic === null ? null : String(original.deterministic), 'SQL mode': original.sqlMode, 'Client charset': original.characterSetClient, 'Connection collation': original.collationConnection, 'Database collation': original.databaseCollation, Comment: original.comment }).map(([key, value]) => <div key={key}><dt className="text-muted">{key}</dt><dd className="break-all">{value ?? 'Unavailable'}</dd></div>)}</dl>
-            <h3 className="font-medium">Execute function</h3>
-            {original.parameters.map((p, i) => <div key={p.ordinalPosition} className="flex items-end gap-2"><div className="flex-1"><Input label={`${p.name ?? 'Parameter'} (${p.dataType ?? '?'})`} value={args[i] ?? ''} disabled={loading || args[i] === null} onChange={e => setArgs(a => a.map((v,j) => i === j ? e.target.value : v))}/></div><label><input type="checkbox" disabled={loading} checked={args[i] === null} onChange={e => setArgs(a => a.map((v,j) => i === j ? (e.target.checked ? null : '') : v))}/> NULL</label></div>)}
-            <Button disabled={!live || loading || uncertain || !original.createSql} onClick={() => void operate(false)}>Execute function</Button>
-            {results && <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{results}</pre>}
-            <h3 className="font-medium text-danger">Drop function</h3><Input label={`Type ${original.functionName} to confirm`} value={confirmation} disabled={loading} onChange={e => setConfirmation(e.target.value)}/><Button variant="outline" disabled={!live || loading || uncertain || !original.createSql || confirmation !== original.functionName} onClick={() => void operate(true)}>Drop function</Button>
-        </section>}
         <fieldset disabled={loading} className="min-w-0 space-y-3">
             <Input label="Function name" value={design.functionName} onChange={e => change({ functionName: e.target.value })}/>
             <div className="flex items-center justify-between"><h3 className="text-sm font-medium">Parameters</h3><Button variant="outline" disabled={design.parameters.length >= 128} onClick={() => change({ parameters: [...design.parameters, { name: '', dataType: 'INT' }] })}>Add parameter</Button></div>

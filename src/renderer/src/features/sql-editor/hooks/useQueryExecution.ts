@@ -1,3 +1,4 @@
+import { useManualTransactionStore } from '@/features/sql-editor/stores/manual-transaction.store'
 import type { QueryBatchResult } from '@shared/types/query-batch.types'
 import { useRef, useState } from 'react'
 import { recordQueryHistory } from '@/features/query-history/services/query-history.service'
@@ -27,8 +28,12 @@ export function useQueryExecution(tabId: string) {
         let historyOutcome: QueryExecutionOutcome | null = null
         let historyBatch: QueryBatchResult | null = null
         try {
+            const store = useManualTransactionStore.getState()
+            // Initial synchronization only; do not silently clear stale transaction tokens.
+            if (!store.synchronized && !store.error) await store.refresh()
+            const transactionId = useManualTransactionStore.getState().prepareExecution(tabId, input, isBatch)
             if (isBatch) {
-                const response = await window.dataforge.database.query.runBatch({ ...input, requestId })
+                const response = await window.dataforge.database.query.runBatch({ ...input, tabId, requestId, transactionId })
                 if (response.success) {
                     historyBatch = response.data
                     setBatch(historyBatch)
@@ -37,7 +42,7 @@ export function useQueryExecution(tabId: string) {
                     setOutcome(historyOutcome)
                 }
             } else {
-                const response = await window.dataforge.database.query.run({ ...input, requestId })
+                const response = await window.dataforge.database.query.run({ ...input, tabId, requestId, transactionId })
                 historyOutcome = response.success ? response.data : { status: 'outcome-unknown', message: response.error.message }
                 setOutcome(historyOutcome)
             }
@@ -48,7 +53,7 @@ export function useQueryExecution(tabId: string) {
             pending.current = null
             setElapsed(Math.round(performance.now() - start)); setRunning(false); setCancelling(false); setMessage('')
             useWorkspaceLockStore.getState().release(tabId, token)
-            if (historyEnabled) recordQueryHistory({ ...input, requestId }, isBatch ? 'batch' : 'single', executedAt, Math.round(performance.now() - start), historyOutcome, historyBatch)
+            if (historyEnabled) recordQueryHistory({ ...input, tabId, requestId }, isBatch ? 'batch' : 'single', executedAt, Math.round(performance.now() - start), historyOutcome, historyBatch)
         }
     }
     async function cancel() {

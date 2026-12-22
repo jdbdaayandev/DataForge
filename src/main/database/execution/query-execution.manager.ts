@@ -1,3 +1,4 @@
+import type { ManualTransactionManager } from './manual-transaction.manager'
 import { parseSqlScript } from '@shared/utils/sql-script.parser'
 import type { QueryBatchResult } from '@shared/types/query-batch.types'
 import { executeMySQLBatch } from './mysql-batch.executor'
@@ -15,7 +16,7 @@ export class QueryExecutionManager {
     private readonly registry = new QueryExecutionRegistry()
     private closed = false
 
-    constructor(private readonly resolveConfig: ExecutionConfigResolver) {}
+    constructor(private readonly resolveConfig: ExecutionConfigResolver, private readonly manual?: ManualTransactionManager) {}
 
     async run(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {
         if (this.closed) throw new Error('Execution manager is shutting down.')
@@ -24,6 +25,8 @@ export class QueryExecutionManager {
         if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
         const entry = this.registry.register(request, ownerId)
         try {
+            if (this.manual?.route(ownerId, request)) return await this.manual.run(ownerId, entry)
+            if (request.transactionId) throw new Error('Transaction service unavailable.')
             return await executeMySQLQuery(config, entry, () => {
                 if (this.closed) throw new Error('Execution manager is shutting down.')
                 this.resolveConfig(request.connectionId, request.expectedConnectedAt)
@@ -36,6 +39,7 @@ export class QueryExecutionManager {
     async runBatch(ownerId: number, input: unknown): Promise<QueryBatchResult> {
         if (this.closed) throw new Error('Execution manager is shutting down.')
         const request = validateQueryExecution(input)
+        if (this.manual?.route(ownerId, request) || request.transactionId) throw new Error('Run All is not supported inside manual transactions yet.')
         const statements = parseSqlScript(request.sql)
         if (!statements.length) throw new Error('No executable statements.')
         const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)

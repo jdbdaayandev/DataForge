@@ -1,3 +1,5 @@
+import { MANUAL_TRANSACTION_CHANNELS as MANUAL } from '../../shared/constants/manual-transaction.channels'
+import { ManualTransactionManager } from '../database/execution/manual-transaction.manager'
 import type { QueryBatchResult } from '../../shared/types/query-batch.types'
 import { QUERY_EXECUTION_CHANNELS as EXECUTION } from '../../shared/constants/query-execution.channels'
 import { QueryExecutionManager } from '../database/execution/query-execution.manager'
@@ -53,7 +55,19 @@ import { validateTableSort } from '../database/utils/table-sort.validator'
 
 const trustedWindows = new WeakSet<BrowserWindow>()
 
+const changingConnections = new Set<string>()
+
+async function changeConnection<T>(id: string, operation: () => T | Promise<T>): Promise<T> {
+    if (changingConnections.has(id) || manualManager?.hasConnection(id)) {
+        throw new Error('Finish active transactions before changing this connection.')
+    }
+    changingConnections.add(id)
+    try { return await operation() }
+    finally { changingConnections.delete(id) }
+}
+
 let registered = false
+let manualManager: ManualTransactionManager | null = null
 let executionManager: QueryExecutionManager | null = null
 
 function handleExecution<T>(channel: string, operation: (manager: QueryExecutionManager, owner: number, input: unknown) => T | Promise<T>): void {
@@ -63,6 +77,18 @@ function handleExecution<T>(channel: string, operation: (manager: QueryExecution
             const manager = executionManager
             if (!manager) throw new Error('Execution service is unavailable.')
             return { success: true, data: await operation(manager, event.sender.id, input) }
+        } catch (error) {
+            return { success: false, error: normalizeDatabaseError(error).toJSON() }
+        }
+    })
+}
+
+function handleManual<T>(channel: string, operation: (manager: ManualTransactionManager, owner: number, input: unknown) => T | Promise<T>): void {
+    ipcMain.handle(channel, async (event, input: unknown): Promise<IPCResult<T>> => {
+        try {
+            validateSender(event)
+            if (!manualManager) throw new Error('Manual transaction service unavailable.')
+            return { success: true, data: await operation(manualManager, event.sender.id, input) }
         } catch (error) {
             return { success: false, error: normalizeDatabaseError(error).toJSON() }
         }
@@ -81,7 +107,13 @@ export function registerDatabaseWindow(
 
     trustedWindows.add(window)
     const ownerId = window.webContents.id
-    window.webContents.once('destroyed', () => executionManager?.cancelOwner(ownerId))
+    window.webContents.once('destroyed', () => {
+        executionManager?.cancelOwner(ownerId)
+        manualManager?.cancelOwner(ownerId)
+    })
+    window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+        if (isMainFrame && !isInPlace) manualManager?.cancelOwner(ownerId)
+    })
 }
 
 function validateSender(
@@ -209,7 +241,20 @@ export function registerDatabaseIPC(): void {
     }
 
     registered = true
-    executionManager = new QueryExecutionManager((id, connectedAt) => connectionManager.resolveExecutionConfig(id, connectedAt))
+    manualManager = new ManualTransactionManager((id, connectedAt) => connectionManager.resolveExecutionConfig(id, connectedAt))
+    executionManager = new QueryExecutionManager((id, connectedAt) => connectionManager.resolveExecutionConfig(id, connectedAt), manualManager)
+    handleManual(MANUAL.BEGIN, (manager, owner, input) => {
+        const id = validateConnectionId((input as { connectionId?: unknown } | null)?.connectionId)
+        if (changingConnections.has(id)) throw new Error('Connection change in progress.')
+        return manager.begin(owner, input)
+    })
+    handleManual(MANUAL.LIST, (manager, owner) => manager.list(owner))
+    handleManual(MANUAL.FINISH, (manager, owner, input) => {
+        if (!input || typeof input !== 'object') throw new Error('Invalid transaction request.')
+        const { tabId, transactionId, action } = input as Record<string, unknown>
+        if (typeof tabId !== 'string' || tabId.length > 255 || typeof transactionId !== 'string' || transactionId.length > 64 || (action !== 'commit' && action !== 'rollback')) throw new Error('Invalid transaction request.')
+        return manager.finish(owner, tabId, transactionId, action)
+    })
     handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => manager.run(owner, input))
     handleExecution<QueryBatchResult>(EXECUTION.RUN_BATCH, (manager, owner, input) => manager.runBatch(owner, input))
     handleExecution<QueryCancellationResult>(EXECUTION.CANCEL, (manager, owner, input) => manager.cancel(owner, typeof input === 'string' ? input : ''))
@@ -239,17 +284,17 @@ export function registerDatabaseIPC(): void {
 
     handle(
         CHANNELS.PROFILES.UPDATE,
-        (id, input) => connectionProfileService.update(
+        (id, input) => changeConnection(validateConnectionId(id), () => connectionProfileService.update(
             validateConnectionId(id),
             validateUpdateConnection(input)
-        )
+        ))
     )
 
     handle(
         CHANNELS.PROFILES.DELETE,
-        id => connectionProfileService.delete(
+        id => changeConnection(validateConnectionId(id), () => connectionProfileService.delete(
             validateConnectionId(id)
-        )
+        ))
     )
 
     // -------------------------------------
@@ -282,17 +327,17 @@ export function registerDatabaseIPC(): void {
 
     handle(
         CHANNELS.CONNECTION.CONNECT,
-        (id, credentials) => connectionProfileService.connect(
+        (id, credentials) => changeConnection(validateConnectionId(id), () => connectionProfileService.connect(
             validateConnectionId(id),
             validateCredentials(credentials)
-        )
+        ))
     )
 
     handle(
         CHANNELS.CONNECTION.DISCONNECT,
-        id => connectionProfileService.disconnect(
+        id => changeConnection(validateConnectionId(id), () => connectionProfileService.disconnect(
             validateConnectionId(id)
-        )
+        ))
     )
 
     handle(
@@ -464,6 +509,9 @@ export function unregisterDatabaseIPC(): void {
         return
     }
 
+    manualManager?.shutdown()
+    manualManager = null
+    for (const channel of Object.values(MANUAL)) ipcMain.removeHandler(channel)
     executionManager?.shutdown()
     executionManager = null
     ipcMain.removeHandler(EXECUTION.RUN)

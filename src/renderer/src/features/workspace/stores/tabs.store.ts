@@ -1,3 +1,4 @@
+import { useManualTransactionStore } from '@/features/sql-editor/stores/manual-transaction.store'
 import { create } from 'zustand'
 
 import type {
@@ -92,6 +93,12 @@ const homeTab: HomeTab = {
 function verifyTabClosure(
     tabs: WorkspaceTab[]
 ): boolean {
+
+    const transactionState = useManualTransactionStore.getState()
+    if (tabs.some(tab => tab.type === 'query' && (transactionState.busy || !transactionState.synchronized || transactionState.transactions[tab.id]))) {
+        window.alert('Finish active transactions or refresh transaction status before closing query tabs.')
+        return false
+    }
 
     const result = validateTabClosure(
         tabs.map(tab => tab.id)
@@ -483,6 +490,8 @@ export const useTabsStore = create<TabsState>(
         // =================================
 
         setQueryContext: (id, connectionId, databaseName) => {
+            const transactionState = useManualTransactionStore.getState()
+            if (transactionState.busy || !transactionState.synchronized || transactionState.transactions[id]) return
             if (!validateTabClosure([id]).allowed) return
 
             set(state => ({

@@ -1,3 +1,4 @@
+import { MANUAL_TRANSACTION_CHANNELS as MANUAL } from '../shared/constants/manual-transaction.channels'
 import { ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { DATABASE_CHANNELS as CHANNELS } from '../shared/constants/database.channels'
@@ -43,6 +44,11 @@ export const databaseAPI: DatabaseAPI = {
         run: request => ipcRenderer.invoke(EXECUTION.RUN, request),
         runBatch: request => ipcRenderer.invoke(EXECUTION.RUN_BATCH, request),
         cancel: requestId => ipcRenderer.invoke(EXECUTION.CANCEL, requestId)
+    },
+    manualTransaction: {
+        begin: context => ipcRenderer.invoke(MANUAL.BEGIN, context),
+        list: () => ipcRenderer.invoke(MANUAL.LIST),
+        finish: (tabId, transactionId, action) => ipcRenderer.invoke(MANUAL.FINISH, { tabId, transactionId, action })
     },
     transaction: {
         begin: id => ipcRenderer.invoke(CHANNELS.TRANSACTION.BEGIN, id),

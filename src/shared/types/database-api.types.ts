@@ -1,3 +1,4 @@
+import type { ManualTransactionContext, ManualTransactionInfo, ManualTransactionFinish } from './manual-transaction.types'
 import type { QueryBatchResult } from './query-batch.types'
 import type { ConnectionInfo, ConnectionProfile, ConnectionTestResult, DatabaseInfo, SchemaInfo, TableInfo, TableReference, TableStructure, TableDataResult, PaginationOptions, QueryOptions, QueryResult, DatabaseErrorInfo } from './database.types'
 import type { CreateConnectionInput, UpdateConnectionInput, ConnectionCredentials, CredentialStorageStatus } from './connection-profile.types'
@@ -46,6 +47,11 @@ export interface DatabaseAPI {
         run(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
         runBatch(request: QueryExecutionRequest): Promise<IPCResult<QueryBatchResult>>
         cancel(requestId: string): Promise<IPCResult<QueryCancellationResult>>
+    }
+    manualTransaction: {
+        begin(context: ManualTransactionContext): Promise<IPCResult<ManualTransactionInfo>>
+        list(): Promise<IPCResult<ManualTransactionInfo[]>>
+        finish(tabId: string, transactionId: string, action: 'commit' | 'rollback'): Promise<IPCResult<ManualTransactionFinish>>
     }
     transaction: {
         begin(connectionId: string): Promise<IPCResult<void>>

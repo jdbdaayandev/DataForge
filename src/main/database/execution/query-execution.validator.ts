@@ -8,5 +8,7 @@ export function validateQueryExecution(input: unknown): QueryExecutionRequest {
     if (typeof r.expectedConnectedAt !== 'number' || !Number.isSafeInteger(r.expectedConnectedAt) || r.expectedConnectedAt <= 0) throw new Error('Invalid session identity.')
     if (typeof r.sql !== 'string' || !r.sql.trim() || Buffer.byteLength(r.sql, 'utf8') > 1024 * 1024 || r.sql.includes('\0')) throw new Error('SQL must contain 1 to 1048576 bytes without NUL characters.')
     if (r.databaseName !== undefined && (typeof r.databaseName !== 'string' || !r.databaseName.trim() || r.databaseName.length > 255 || r.databaseName.includes('\0'))) throw new Error('Invalid database name.')
-    return { requestId: r.requestId.toLowerCase(), connectionId: r.connectionId, expectedConnectedAt: r.expectedConnectedAt, databaseName: r.databaseName as string | undefined, sql: r.sql }
+    if (r.tabId !== undefined && (typeof r.tabId !== 'string' || !r.tabId.trim() || r.tabId.length > 255 || r.tabId.includes('\0'))) throw new Error('Invalid tab ID.')
+    if (r.transactionId !== undefined && (typeof r.transactionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.transactionId) || !r.tabId)) throw new Error('Invalid transaction identity.')
+    return { tabId: r.tabId as string | undefined, transactionId: r.transactionId as string | undefined, requestId: r.requestId.toLowerCase(), connectionId: r.connectionId, expectedConnectedAt: r.expectedConnectedAt, databaseName: r.databaseName as string | undefined, sql: r.sql }
 }

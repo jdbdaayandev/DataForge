@@ -2,6 +2,8 @@ import type { QueryResult } from './database.types'
 
 export interface QueryExecutionRequest {
     requestId: string
+    tabId?: string
+    transactionId?: string
     connectionId: string
     expectedConnectedAt: number
     databaseName?: string

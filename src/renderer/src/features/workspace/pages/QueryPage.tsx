@@ -1,3 +1,5 @@
+import TransactionToolbar from '@/features/sql-editor/components/TransactionToolbar'
+import { useManualTransactionStore } from '@/features/sql-editor/stores/manual-transaction.store'
 import { formatSql } from '@/features/sql-editor/utils/sql-format.utils'
 import { useQueryExecution } from '@/features/sql-editor/hooks/useQueryExecution'
 import { currentStatement, parseSqlScript } from '@/features/sql-editor/utils/sql-statement.utils'
@@ -34,7 +36,11 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     const [maximized, setMaximized] = useState(false)
     useSqlAutocomplete(tab, active, ready ? instance.current : null, context.names)
     const execution = useQueryExecution(tab.id)
-    const canRun = ready && active && context.connected && !context.loading && !context.error && !!tab.databaseName && context.names.includes(tab.databaseName) && !!tab.sql.trim()
+    const transaction = useManualTransactionStore(s => s.transactions[tab.id])
+    const transactionBusy = useManualTransactionStore(s => s.busy)
+    const transactionSynced = useManualTransactionStore(s => s.synchronized)
+    const contextLocked = !!transaction || transactionBusy || !transactionSynced
+    const canRun = !transactionBusy && transactionSynced && (!transaction || transaction.state === 'active') && ready && active && context.connected && !context.loading && !context.error && !!tab.databaseName && context.names.includes(tab.databaseName) && !!tab.sql.trim()
     const wordWrap = wrap ?? preferences.wordWrap
     const clamp = (value: number) => Math.min(75, Math.max(15, value))
 
@@ -49,7 +55,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         if (current?.type === 'query' && current.sql !== sql) updateQuery(tab.id, sql)
     }
     function executeSql(batch: boolean) {
-        if (!canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
+        if ((batch && useManualTransactionStore.getState().transactions[tab.id]) || !canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
         const editorInstance = instance.current
         const model = editorInstance?.getModel()
         const selection = editorInstance?.getSelection()
@@ -134,7 +140,8 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         instance.current?.focus()
     }
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <SqlEditorToolbar running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
+        <SqlEditorToolbar contextLocked={contextLocked} batchBlocked={!!transaction} running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
+        <TransactionToolbar tabId={tab.id} active={active} running={execution.running}/>
         <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 overflow-hidden">

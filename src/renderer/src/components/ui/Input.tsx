@@ -6,6 +6,7 @@ import {
 
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { formControlClass, formControlTypography } from './form-control.styles'
 
 interface InputProps
     extends InputHTMLAttributes<HTMLInputElement> {
@@ -22,6 +23,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         icon: Icon,
         className,
         id,
+        style,
         ...props
     }, ref) {
 
@@ -51,6 +53,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
 
                     <input
                         {...props}
+                        style={{ ...formControlTypography, ...style }}
                         ref={ref}
                         id={inputId}
                         aria-invalid={Boolean(error)}
@@ -58,11 +61,8 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
                             error ? `${inputId}-error` : undefined
                         }
                         className={cn(
-                            'h-9 w-full rounded-md border bg-background px-3',
-                            'text-sm outline-none',
-                            'placeholder:text-muted',
-                            'focus:border-primary focus:ring-1 focus:ring-primary',
-                            'disabled:opacity-50',
+                            formControlClass,
+                            'w-full placeholder:text-muted',
                             Icon && 'pl-9',
                             error && 'border-danger',
                             className

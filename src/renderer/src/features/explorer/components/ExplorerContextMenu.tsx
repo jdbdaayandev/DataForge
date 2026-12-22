@@ -1,3 +1,6 @@
+import TruncateTableDialog, { type TruncateTableTarget } from '@/features/table-management/TruncateTableDialog'
+import DuplicateTableDialog, { type DuplicateTableTarget } from '@/features/table-management/DuplicateTableDialog'
+import RenameTableDialog, { type RenameTableTarget } from '@/features/table-management/RenameTableDialog'
 import DatabasePropertiesDialog, { type PropertiesTarget } from '@/features/database-management/DatabasePropertiesDialog'
 import { Info } from 'lucide-react'
 import DatabaseDesigner, { type DatabaseTarget } from '@/features/database-management/DatabaseDesigner'
@@ -115,7 +118,10 @@ function getItems(
     node: ExplorerNode,
     openDatabase: (target: DatabaseTarget) => void,
     openProperties: (target: PropertiesTarget) => void,
-    openExisting: (target: React.ComponentProps<typeof ExistingTableDesigner>["target"]) => void
+    openExisting: (target: React.ComponentProps<typeof ExistingTableDesigner>["target"]) => void,
+    openRename: (target: RenameTableTarget) => void,
+    openDuplicate: (target: DuplicateTableTarget) => void,
+    openTruncate: (target: TruncateTableTarget) => void
 ): ContextMenuItem[] {
 
     const connectionId =
@@ -402,6 +408,19 @@ function getItems(
                 action: () => { if (node.type === 'table' && node.databaseName && !node.isSystem) openExisting({ ...requireTarget(), databaseName: node.databaseName, tableName: node.tableName ?? node.name }) }
             },
 
+            ...(node.type === 'table' ? [{
+                label: 'Rename Table', icon: Pencil,
+                disabled: !ready || !node.databaseName || Boolean(node.isSystem),
+                action: () => { if (node.databaseName && !node.isSystem) openRename({ ...requireTarget(), databaseName: node.databaseName, tableName: node.tableName ?? node.name }) }
+            }, {
+                label: 'Duplicate Table', icon: Copy,
+                disabled: !ready || !node.databaseName || Boolean(node.isSystem),
+                action: () => { if (node.databaseName && !node.isSystem) openDuplicate({ ...requireTarget(), databaseName: node.databaseName, tableName: node.tableName ?? node.name }) }
+            }, {
+                label: 'Truncate Table', icon: Trash2, danger: true,
+                disabled: !ready || !node.databaseName || Boolean(node.isSystem),
+                action: () => { if (node.databaseName && !node.isSystem) openTruncate({ ...requireTarget(), databaseName: node.databaseName, tableName: node.tableName ?? node.name }) }
+            }] : []),
             {
                 label: 'Generate SQL',
                 disabled: true
@@ -579,10 +598,13 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
     const [databaseTarget, setDatabaseTarget] = useState<DatabaseTarget | null>(null)
     const [existingTarget, setExistingTarget] = useState<React.ComponentProps<typeof ExistingTableDesigner>['target'] | null>(null)
     const [propertiesTarget, setPropertiesTarget] = useState<PropertiesTarget | null>(null)
-    const dialogs = <>{propertiesTarget && <DatabasePropertiesDialog target={propertiesTarget} onClose={() => setPropertiesTarget(null)} />}{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
+    const [renameTarget, setRenameTarget] = useState<RenameTableTarget | null>(null)
+    const [duplicateTarget, setDuplicateTarget] = useState<DuplicateTableTarget | null>(null)
+    const [truncateTarget, setTruncateTarget] = useState<TruncateTableTarget | null>(null)
+    const dialogs = <>{truncateTarget && <TruncateTableDialog target={truncateTarget} onClose={() => setTruncateTarget(null)} />}{duplicateTarget && <DuplicateTableDialog target={duplicateTarget} onClose={() => setDuplicateTarget(null)} />}{renameTarget && <RenameTableDialog target={renameTarget} onClose={() => setRenameTarget(null)} />}{propertiesTarget && <DatabasePropertiesDialog target={propertiesTarget} onClose={() => setPropertiesTarget(null)} />}{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
     if (!contextMenu) return dialogs
 
-    const items = getItems(contextMenu.node, setDatabaseTarget, setPropertiesTarget, setExistingTarget)
+    const items = getItems(contextMenu.node, setDatabaseTarget, setPropertiesTarget, setExistingTarget, setRenameTarget, setDuplicateTarget, setTruncateTarget)
 
     async function handleAction(
         item: ContextMenuItem

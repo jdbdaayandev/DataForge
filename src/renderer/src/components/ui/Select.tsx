@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type S
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { formControlClass, formControlTypography as typography } from './form-control.styles'
 
 export interface SelectOption { label: string; value: string; disabled?: boolean }
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
@@ -13,7 +14,6 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
     onValueChange?: (value: string) => void
 }
 
-const typography = { fontFamily: 'inherit', fontSize: '13px', fontWeight: 400, lineHeight: '18px', letterSpacing: 'normal' } as const
 
 const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({
     label, options, placeholder, error, searchable = false, onValueChange,
@@ -105,7 +105,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select({
         </select>
         {!nativeMode && <button id={uid} ref={trigger} type="button" disabled={disabled} role="combobox" aria-expanded={open} aria-haspopup="listbox" aria-controls={open ? `${uid}-list` : undefined} aria-activedescendant={open && !searchable && visible[active] ? `${uid}-option-${active}` : undefined} aria-label={props['aria-label'] ?? (!label ? placeholder ?? 'Select an option' : undefined)} aria-labelledby={props['aria-labelledby'] ?? labelId} aria-invalid={Boolean(error)} aria-describedby={error ? `${uid}-error` : props['aria-describedby']} tabIndex={props.tabIndex}
             onKeyDown={key} onClick={() => open ? close(true) : show()} style={typography}
-            className={cn('flex h-[34px] w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-left outline-none hover:border-primary focus:ring-1 focus:ring-primary disabled:opacity-50', error && 'border-danger', className)}>
+            className={cn(formControlClass, 'flex w-full items-center justify-between gap-2 text-left hover:border-primary', error && 'border-danger', className)}>
             <span className="truncate">{options.find(o => o.value === selected)?.label ?? placeholder ?? 'Select an option'}</span><ChevronDown size={14} className={cn('shrink-0 text-muted', open && 'rotate-180')}/>
         </button>}
         {error && <span id={`${uid}-error`} className="text-xs text-danger">{error}</span>}

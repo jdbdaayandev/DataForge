@@ -1,6 +1,7 @@
+import { formFieldClass } from '@/components/ui/form-control.styles'
 import Select from '@/components/ui/Select'
 import type { TableDesign, ReferentialAction, DesignerIndex, DesignerForeignKey } from '@shared/types/table-designer.types'
-const field = 'rounded border border-border bg-background px-2 py-1 text-sm text-foreground'
+const field = formFieldClass
 const button = 'rounded border border-border px-2 py-1 text-sm hover:bg-secondary disabled:opacity-40'
 const actions: ReferentialAction[] = ['RESTRICT','CASCADE','SET NULL','NO ACTION']
 const split = (value: string): string[] => value.split(',').map(s => s.trim())

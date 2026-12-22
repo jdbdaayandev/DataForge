@@ -1,7 +1,8 @@
+import { formFieldClass } from '@/components/ui/form-control.styles'
 import Select from '@/components/ui/Select'
 import { useState } from 'react'
 import type { DesignerColumn, DesignerDataType } from '@shared/types/table-designer.types'
-const field='rounded border border-border bg-background px-2 py-1 text-sm'
+const field = formFieldClass
 export default function ModifyColumnEditor({initial,initialComment,onChange}:{initial:DesignerColumn;initialComment:string;onChange:(draft:DesignerColumn,comment:string)=>void}):React.JSX.Element {
  const [draft,setDraft]=useState(initial)
  const [comment,setComment]=useState(initialComment)

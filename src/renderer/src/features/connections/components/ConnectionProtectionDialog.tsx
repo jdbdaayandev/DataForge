@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import type { ConnectionEnvironment } from '@shared/types/connection-protection.types'
 import type { ConnectionProfile } from '@shared/types/database.types'
@@ -50,8 +51,8 @@ export default function ConnectionProtectionDialog({ onClose }: { onClose: () =>
     return <dialog ref={dialog} onCancel={e => { e.preventDefault(); if (!saving.current) onClose() }} className="no-drag m-auto w-[min(480px,90vw)] rounded-lg border border-border bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60">
         <h2 className="text-lg font-semibold">Connection protection</h2>
         <p className="my-3 text-sm">Disconnect a connection before changing its environment.</p>
-        <label className="flex flex-col gap-1 text-sm">Connection<select className="rounded border border-border bg-background p-2" value={id} disabled={busy} onChange={e => setId(e.target.value)}><option value="">Select a saved connection</option>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>
-        <label className="mt-3 flex flex-col gap-1 text-sm">Environment<select className="rounded border border-border bg-background p-2" value={environment} disabled={busy || loaded?.id !== id} onChange={e => { if (isConnectionEnvironment(e.target.value)) setEnvironment(e.target.value) }}>{CONNECTION_ENVIRONMENTS.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label className="flex flex-col gap-1 text-sm">Connection<Select  value={id} disabled={busy} onChange={e => setId(e.target.value)} options={[{ value: String(""), label: String("Select a saved connection"), }, ...profiles.map(profile => ({ value: String(profile.id), label: String(profile.name), }))]} /></label>
+        <label className="mt-3 flex flex-col gap-1 text-sm">Environment<Select  value={environment} disabled={busy || loaded?.id !== id} onChange={e => { if (isConnectionEnvironment(e.target.value)) setEnvironment(e.target.value) }} options={[...CONNECTION_ENVIRONMENTS.map(value => ({ value: String(value), label: String(value), }))]} /></label>
         <p className="my-3 text-sm">{environment === 'production' ? 'Production: SQL execution and mutations blocked.' : environment === 'staging' ? 'Staging: explicit SQL review required; mutations and manual transactions blocked.' : 'Standard Guardian protection.'}</p>
         <p role="status" className="break-words text-sm">{message}</p>
         <footer className="mt-4 flex justify-end gap-2"><button disabled={busy} onClick={onClose} className="rounded border border-border px-3 py-2">Close</button><button disabled={busy || !loaded || loaded.id !== id || loaded.environment === environment} onClick={() => void save()} className="rounded bg-primary px-3 py-2 text-white disabled:opacity-40">Save</button></footer>

@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import { useState } from 'react'
 import { Filter, Plus, X } from 'lucide-react'
 import type { TableFilter, TableFilterCondition, TableFilterOperator } from '@shared/types/table-filter.types'
@@ -60,20 +61,13 @@ export default function DataGridFilterBar({ columns, filter, disabled, onChange,
                     onClick={() => { onChange({ match: 'all', conditions: [] }); close() }}>Clear filter</button>}
             </div>
             {open && <fieldset disabled={disabled} className="max-h-64 space-y-2 overflow-auto px-3 pb-3">
-                <select aria-label="Match conditions" className={fieldClass} value={match}
-                    onChange={event => setMatch(event.target.value === 'any' ? 'any' : 'all')}>
-                    <option value="all">Match all (AND)</option><option value="any">Match any (OR)</option>
-                </select>
+                <div className="w-44 min-w-0 shrink-0"><Select aria-label="Match conditions" value={match}
+                    onChange={event => setMatch(event.target.value === 'any' ? 'any' : 'all')} disabled={disabled} options={[{ value: 'all', label: 'Match all (AND)' }, { value: 'any', label: 'Match any (OR)' }]} /></div>
                 {conditions.map(item => <div key={item.id} className="flex flex-wrap items-center gap-2">
-                    <select aria-label="Filter column" className={fieldClass} value={item.columnName}
-                        onChange={event => update(item.id, { columnName: event.target.value })}>
-                        {!columns.some(column => column.name === item.columnName) && <option value={item.columnName}>{item.columnName} (unavailable)</option>}
-                        {columns.map(column => <option key={column.name} value={column.name}>{column.name}</option>)}
-                    </select>
-                    <select aria-label="Filter operator" className={fieldClass} value={item.operator}
-                        onChange={event => { const operator = event.target.value as TableFilterOperator; update(item.id, { operator, value: isNullOperator(operator) ? undefined : item.value ?? '' }) }}>
-                        {operators.map(operator => <option key={operator.value} value={operator.value}>{operator.label}</option>)}
-                    </select>
+                    <div className="w-44 min-w-0 shrink-0"><Select aria-label="Filter column" value={item.columnName}
+                        onChange={event => update(item.id, { columnName: event.target.value })} disabled={disabled} searchable options={[...(!columns.some(column => column.name === item.columnName) ? [{ value: item.columnName, label: `${item.columnName} (unavailable)` }] : []), ...columns.map(column => ({ value: column.name, label: column.name }))]} /></div>
+                    <div className="w-48 min-w-0 shrink-0"><Select aria-label="Filter operator" value={item.operator}
+                        onChange={event => { const operator = event.target.value as TableFilterOperator; update(item.id, { operator, value: isNullOperator(operator) ? undefined : item.value ?? '' }) }} disabled={disabled} options={operators} /></div>
                     {!isNullOperator(item.operator) && <input aria-label="Filter value" className={fieldClass + ' flex-1'} value={item.value ?? ''} maxLength={4096}
                         onChange={event => update(item.id, { value: event.target.value })} />}
                     <button type="button" className={buttonClass} aria-label="Remove condition" onClick={() => setConditions(previous => previous.filter(condition => condition.id !== item.id))}><X size={14}/></button>

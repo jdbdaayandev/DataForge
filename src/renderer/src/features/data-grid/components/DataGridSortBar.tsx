@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from 'lucide-react'
 import type { TableSortColumn } from '@shared/types/table-sort.types'
 
@@ -39,18 +40,14 @@ export default function DataGridSortBar({
                     </button>
                 </div>
             ))}
-            <select aria-label="Add sorting column" value=""
+            <div className="w-44 min-w-0 shrink-0"><Select aria-label="Add sorting column" value=""
                 disabled={disabled || available.length === 0 || sort.length >= 16}
-                className="rounded border border-border bg-surface px-2 py-1 disabled:opacity-40"
                 onChange={event => {
                     const columnName = event.target.value
                     if (!disabled && available.some(column => column.name === columnName) && sort.length < 16) {
                         onChange([...sort, { columnName, direction: 'asc' }])
                     }
-                }}>
-                <option value="">Add column…</option>
-                {available.map(column => <option key={column.name} value={column.name}>{column.name}</option>)}
-            </select>
+                }} searchable options={[{ value: '', label: 'Add column…' }, ...available.map(column => ({ value: column.name, label: column.name }))]} /></div>
             {sort.length > 0 && <button type="button" disabled={disabled}
                 className="rounded px-2 py-1 text-muted hover:bg-secondary disabled:opacity-40"
                 onClick={() => onChange([])}>Clear all</button>}

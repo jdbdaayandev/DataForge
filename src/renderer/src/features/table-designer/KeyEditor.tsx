@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import type { TableDesign, ReferentialAction, DesignerIndex, DesignerForeignKey } from '@shared/types/table-designer.types'
 const field = 'rounded border border-border bg-background px-2 py-1 text-sm text-foreground'
 const button = 'rounded border border-border px-2 py-1 text-sm hover:bg-secondary disabled:opacity-40'
@@ -20,7 +21,7 @@ export default function KeyEditor({design,change}:{design:TableDesign;change:(fn
  {foreignKeys.map((v,i)=><div key={i} className="my-2 grid grid-cols-2 gap-2 rounded border border-border p-2">
  {(['name','referencedTable'] as const).map(k=><label key={k} className="flex flex-col text-xs">{k==='name'?'Constraint name':'Referenced table'}<input className={field} value={v[k]} onChange={e=>updateForeign(i,{[k]:e.target.value})}/></label>)}
  {(['columns','referencedColumns'] as const).map(k=><label key={k} className="flex flex-col text-xs">{k==='columns'?'Local columns':'Referenced columns'}<input className={field} value={v[k].join(',')} onChange={e=>updateForeign(i,{[k]:split(e.target.value)})}/></label>)}
- {(['onDelete','onUpdate'] as const).map(k=><label key={k} className="flex flex-col text-xs">{k==='onDelete'?'ON DELETE':'ON UPDATE'}<select className={field} value={v[k]} onChange={e=>updateForeign(i,{[k]:e.target.value as ReferentialAction})}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>)}
+ {(['onDelete','onUpdate'] as const).map(k=><label key={k} className="flex flex-col text-xs">{k==='onDelete'?'ON DELETE':'ON UPDATE'}<Select className="min-w-[120px]" value={v[k]} onChange={e=>updateForeign(i,{[k]:e.target.value as ReferentialAction})} aria-label={k==='onDelete'?'ON DELETE':'ON UPDATE'} options={actions.map(a=>({label:a,value:a}))}/></label>)}
  <button className={button} onClick={()=>change(d=>({...d,foreignKeys:(d.foreignKeys??[]).filter((_,j)=>j!==i)}))}>Remove foreign key</button></div>)}
  <button className={button} disabled={foreignKeys.length>=32} onClick={()=>change(d=>({...d,foreignKeys:[...(d.foreignKeys??[]),{name:'',columns:[],referencedTable:'',referencedColumns:[],onDelete:'RESTRICT',onUpdate:'RESTRICT'}]}))}>+ Add foreign key</button></details>
  <p className="text-xs">Referenced tables, column compatibility and index limits require server verification. CASCADE can modify related records.</p>

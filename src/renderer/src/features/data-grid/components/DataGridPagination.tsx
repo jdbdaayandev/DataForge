@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import { useState } from 'react'
 
 import {
@@ -299,7 +300,7 @@ export default function DataGridPagination({
                     Rows per page
                 </span>
 
-                <select
+                <div className="w-24 min-w-0 shrink-0"><Select
                     aria-label="Rows per page"
                     value={pageSize}
                     disabled={disabled}
@@ -308,17 +309,7 @@ export default function DataGridPagination({
                             Number(event.target.value)
                         )
                     }
-                    className="h-7 rounded border border-border bg-background px-2 text-xs outline-none focus:border-primary disabled:opacity-40"
-                >
-                    {pageSizes.map(size => (
-                        <option
-                            key={size}
-                            value={size}
-                        >
-                            {size.toLocaleString()}
-                        </option>
-                    ))}
-                </select>
+                 options={pageSizes.map(size => ({ value: String(size), label: size.toLocaleString() }))} /></div>
             </div>
         </div>
     )

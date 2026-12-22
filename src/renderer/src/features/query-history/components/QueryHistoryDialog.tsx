@@ -1,10 +1,10 @@
+import Select from '@/components/ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import { History, Search, X, Copy, FileCode, Trash2 } from 'lucide-react'
 import { useQueryHistoryStore } from '../stores/query-history.store'
 import type { QueryHistoryEntry } from '../types/query-history.types'
 import { useTabsStore } from '@/features/workspace/stores/tabs.store'
 
-const control = 'rounded border bg-background px-2 py-1.5 text-foreground'
 const action = 'flex items-center gap-1.5 rounded border px-3 py-1.5 hover:bg-secondary disabled:opacity-40'
 
 export default function QueryHistoryDialog({ onClose }: { onClose: () => void }): React.JSX.Element {
@@ -50,15 +50,15 @@ export default function QueryHistoryDialog({ onClose }: { onClose: () => void })
                 </header>
                 <div className="flex flex-wrap items-center gap-3 border-b p-3">
                     <label className="flex items-center gap-2"><input type="checkbox" checked={settings.enabled} onChange={e => configure({ enabled: e.target.checked })}/> Record queries</label>
-                    <label className="flex items-center gap-2">Retention <select className={control} value={settings.retentionDays} onChange={e => configure({ retentionDays: Number(e.target.value) })}>{Array.from(new Set([7, 30, 90, 365, settings.retentionDays])).sort((a,b)=>a-b).map(n => <option key={n} value={n}>{n} days</option>)}</select></label>
-                    <label className="flex items-center gap-2">Limit <select className={control} value={settings.maxEntries} onChange={e => configure({ maxEntries: Number(e.target.value) })}>{Array.from(new Set([100,500,1000,2000,settings.maxEntries])).sort((a,b)=>a-b).map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+                    <label className="flex items-center gap-2">Retention <div className="w-40 min-w-0"><Select  value={settings.retentionDays} onChange={e => configure({ retentionDays: Number(e.target.value) })} options={[...Array.from(new Set([7, 30, 90, 365, settings.retentionDays])).sort((a,b)=>a-b).map(n => ({ value: String(n), label: String(n + "days"), }))]} /></div></label>
+                    <label className="flex items-center gap-2">Limit <div className="w-40 min-w-0"><Select  value={settings.maxEntries} onChange={e => configure({ maxEntries: Number(e.target.value) })} options={[...Array.from(new Set([100,500,1000,2000,settings.maxEntries])).sort((a,b)=>a-b).map(n => ({ value: String(n), label: String(n), }))]} /></div></label>
                     <button type="button" className={`${action} ml-auto text-danger`} disabled={!entries.length} onClick={() => { if (window.confirm('Permanently delete all query history?')) { clear(); setMessage('History cleared.') } }}><Trash2 size={14}/> Clear all</button>
                     <p className="w-full text-xs text-muted">SQL is stored locally without encryption and may contain sensitive values. Disabling recording does not delete existing history.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-b p-3">
                     <div className="flex min-w-40 flex-1 items-center gap-2 rounded border px-2"><Search size={15} className="text-muted"/><input aria-label="Search history" placeholder="Search SQL, database or connection ID..." className="w-full bg-transparent py-2 outline-none" value={search} onChange={e => setSearch(e.target.value)}/></div>
-                    <select aria-label="Execution status" className={control} value={status} onChange={e => setStatus(e.target.value)}>{['all','completed','failed','cancelled-before-dispatch','outcome-unknown','skipped'].map(s => <option key={s} value={s}>{s === 'all' ? 'All statuses' : s}</option>)}</select>
-                    <select aria-label="Execution mode" className={control} value={mode} onChange={e => setMode(e.target.value)}><option value="all">All modes</option><option value="single">Single</option><option value="batch">Batch</option></select>
+                    <div className="w-40 min-w-0"><Select aria-label="Execution status"  value={status} onChange={e => setStatus(e.target.value)} options={[...['all','completed','failed','cancelled-before-dispatch','outcome-unknown','skipped'].map(s => ({ value: String(s), label: String(s === 'all' ? 'All statuses' : s), }))]} /></div>
+                    <div className="w-40 min-w-0"><Select aria-label="Execution mode"  value={mode} onChange={e => setMode(e.target.value)} options={[{ value: String("all"), label: String("All modes"), }, { value: String("single"), label: String("Single"), }, { value: String("batch"), label: String("Batch"), }]} /></div>
                 </div>
                 <div className="flex min-h-0 flex-1">
                     <div className="min-w-0 flex-1 overflow-auto border-r">

@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import {
     useId,
     useState
@@ -378,7 +379,7 @@ export default function InsertRecordDialog({
                                             </div>
                                         ) : (
                                             <>
-                                                <select
+                                                <div className="w-full min-w-0 shrink-0"><Select
                                                     aria-label={`${column.name} input mode`}
                                                     value={field.mode}
                                                     disabled={disabled}
@@ -391,24 +392,7 @@ export default function InsertRecordDialog({
                                                             }
                                                         )
                                                     }
-                                                    className="h-8 w-full rounded border border-border bg-background px-2 text-xs outline-none focus:border-primary disabled:opacity-50"
-                                                >
-                                                    <option value="value">
-                                                        Custom value
-                                                    </option>
-
-                                                    {canUseDefault(metadata) && (
-                                                        <option value="default">
-                                                            Database default
-                                                        </option>
-                                                    )}
-
-                                                    {column.nullable && (
-                                                        <option value="null">
-                                                            SQL NULL
-                                                        </option>
-                                                    )}
-                                                </select>
+                                                 options={[{ value: 'value', label: 'Custom value' }, ...(canUseDefault(metadata) ? [{ value: 'default', label: 'Database default' }] : []), ...(column.nullable ? [{ value: 'null', label: 'SQL NULL' }] : [])]} /></div>
 
                                                 {field.mode === 'value' && (
                                                     <textarea

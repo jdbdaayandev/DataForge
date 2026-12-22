@@ -1,3 +1,6 @@
+import { createProcedure } from '../database/metadata/procedure-create'
+import type { ProcedureDefinition } from '../../shared/types/procedure-designer.types'
+import { loadProcedureMetadata } from '../database/metadata/procedure-metadata'
 import { loadViewMetadata } from '../database/metadata/view-metadata'
 import { loadTableProperties } from '../database/metadata/table-properties'
 import { loadDatabaseProperties } from '../database/metadata/database-properties'
@@ -391,6 +394,23 @@ export function registerDatabaseIPC(): void {
     // -------------------------------------
     // Database metadata
     // -------------------------------------
+
+    handle(CHANNELS.QUERY.CREATE_PROCEDURE, (rawId, epoch, definition, reviewed) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (reviewed !== true) throw new Error('Explicit procedure review is required.')
+        if (manualManager?.hasConnection(id) || activeProtectedOperations.has(id)) throw new Error('Finish active operations first.')
+        if (!definition || typeof definition !== 'object') throw new Error('Invalid procedure definition.')
+        return protectedOperation(id, 'query', true, () => createProcedure(() => connectionManager.resolveExecutionConfig(id, epoch), definition as ProcedureDefinition))
+    })
+
+    handle(CHANNELS.METADATA.PROCEDURE_METADATA, (rawId, epoch, database, procedure) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
+        if (typeof procedure !== 'string' || !procedure.length || procedure.length > 255 || procedure.includes('\0')) throw new Error('Invalid procedure name.')
+        return loadProcedureMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, procedure)
+    })
 
     handle(CHANNELS.METADATA.VIEW_METADATA, (rawId, epoch, database, view) => {
         const id = validateConnectionId(rawId)

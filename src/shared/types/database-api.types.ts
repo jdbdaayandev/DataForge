@@ -39,6 +39,7 @@ export interface DatabaseAPI {
     }
     metadata: {
         viewMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, viewName: string): Promise<IPCResult<import('./view-metadata.types').ViewMetadata>>
+        procedureMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, procedureName: string): Promise<IPCResult<import('./procedure-metadata.types').ProcedureMetadata>>
         tableProperties(connectionId: string, expectedConnectedAt: number, databaseName: string, tableName: string): Promise<IPCResult<import('./table-properties.types').TableProperties>>
         properties(connectionId: string, expectedConnectedAt: number, databaseName: string): Promise<IPCResult<import('./database-properties.types').DatabaseProperties>>
         charsets(connectionId: string, expectedConnectedAt: number): Promise<IPCResult<import('./database-charset.types').DatabaseCharsetInfo[]>>
@@ -52,6 +53,7 @@ export interface DatabaseAPI {
         table(connectionId: string, table: TableReference, pagination: PaginationOptions): Promise<IPCResult<TableDataResult>>
     } & MutationAPI
     query: {
+        createProcedure(connectionId: string, epoch: number, definition: import('./procedure-designer.types').ProcedureDefinition, reviewed: boolean): Promise<IPCResult<{ status: 'created' | 'outcome-unknown'; message: string }>>
         execute(connectionId: string, sql: string, options?: QueryOptions): Promise<IPCResult<QueryResult>>
         run(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
         preview(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>

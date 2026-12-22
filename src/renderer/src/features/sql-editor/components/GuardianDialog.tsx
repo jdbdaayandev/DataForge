@@ -5,6 +5,7 @@ import { ShieldAlert } from 'lucide-react'
 import type { SqlRiskReport } from '@shared/utils/sql-risk.utils'
 
 export interface GuardianReview {
+    enhancedReview?: boolean
     sql: string
     target: string
     count: number
@@ -22,7 +23,7 @@ export default function GuardianDialog({ review, onDecision }: { review: Guardia
     const [phrase, setPhrase] = useState('')
     const critical = review.risk?.level === 'critical'
     const blocked = review.risk?.level === 'unknown'
-    const required = review.risk?.requiresReview === true
+    const required = review.enhancedReview === true || review.risk?.requiresReview === true
     const allowed = !previewBusy && !blocked && (!required || ack) && (!critical || phrase === 'EXECUTE')
     useEffect(() => {
         const node = dialog.current

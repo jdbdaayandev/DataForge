@@ -1,3 +1,4 @@
+import { CONNECTION_PROTECTION_CHANNELS as PROTECTION } from '../shared/constants/connection-protection.channels'
 import { MANUAL_TRANSACTION_CHANNELS as MANUAL } from '../shared/constants/manual-transaction.channels'
 import { ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
@@ -7,6 +8,10 @@ import type { DatabaseAPI, DatabaseSessionInfo } from '../shared/types/database-
 import type { MutationResponse } from '../shared/types/mutation-api.types'
 
 export const databaseAPI: DatabaseAPI = {
+    protection: {
+        get: id => ipcRenderer.invoke(PROTECTION.GET, id),
+        set: (id, environment) => ipcRenderer.invoke(PROTECTION.SET, id, environment)
+    },
     profiles: {
         list: () => ipcRenderer.invoke(CHANNELS.PROFILES.LIST),
         get: id => ipcRenderer.invoke(CHANNELS.PROFILES.GET, id),

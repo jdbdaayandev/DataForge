@@ -1,3 +1,5 @@
+import { CONNECTION_PROTECTION_CHANNELS as PROTECTION } from '../../shared/constants/connection-protection.channels'
+import { getConnectionPolicy, setConnectionPolicy, assertConnectionOperation } from '../database/protection/connection-policy.store'
 import { MANUAL_TRANSACTION_CHANNELS as MANUAL } from '../../shared/constants/manual-transaction.channels'
 import { ManualTransactionManager } from '../database/execution/manual-transaction.manager'
 import type { QueryBatchResult } from '../../shared/types/query-batch.types'
@@ -56,9 +58,27 @@ import { validateTableSort } from '../database/utils/table-sort.validator'
 const trustedWindows = new WeakSet<BrowserWindow>()
 
 const changingConnections = new Set<string>()
+const activeProtectedOperations = new Map<string, number>()
+
+async function protectedOperation<T>(id: string, kind: Parameters<typeof assertConnectionOperation>[1], reviewed: boolean, operation: () => T | Promise<T>): Promise<T> {
+    if (changingConnections.has(id)) throw new Error('Connection change in progress.')
+    assertConnectionOperation(id, kind, reviewed)
+    activeProtectedOperations.set(id, (activeProtectedOperations.get(id) ?? 0) + 1)
+    try { return await operation() }
+    finally {
+        const remaining = (activeProtectedOperations.get(id) ?? 1) - 1
+        if (remaining) activeProtectedOperations.set(id, remaining)
+        else activeProtectedOperations.delete(id)
+    }
+}
+
+function protectedQuery<T>(input: unknown, kind: 'query' | 'preview' | 'explain', operation: () => T | Promise<T>): Promise<T> {
+    const request = input as { connectionId?: unknown; guardianReviewed?: unknown } | null
+    return protectedOperation(validateConnectionId(request?.connectionId), kind, request?.guardianReviewed === true, operation)
+}
 
 async function changeConnection<T>(id: string, operation: () => T | Promise<T>): Promise<T> {
-    if (changingConnections.has(id) || manualManager?.hasConnection(id)) {
+    if (changingConnections.has(id) || activeProtectedOperations.has(id) || manualManager?.hasConnection(id)) {
         throw new Error('Finish active transactions before changing this connection.')
     }
     changingConnections.add(id)
@@ -220,12 +240,11 @@ function registerMutationHandler(): void {
                 }
             }
 
-            return handleMutationSave(
-                connectionId,
-                request,
-                expectedConnectedAt,
-                requestId
-            )
+            try {
+                return await protectedOperation(validateConnectionId(connectionId), 'mutation', false, () => handleMutationSave(connectionId, request, expectedConnectedAt, requestId))
+            } catch (error) {
+                return { success: false, error: { code: 'PERMISSION_DENIED', message: error instanceof Error ? error.message : 'Operation blocked.', requiresVerification: false } }
+            }
         }
     )
 }
@@ -246,7 +265,7 @@ export function registerDatabaseIPC(): void {
     handleManual(MANUAL.BEGIN, (manager, owner, input) => {
         const id = validateConnectionId((input as { connectionId?: unknown } | null)?.connectionId)
         if (changingConnections.has(id)) throw new Error('Connection change in progress.')
-        return manager.begin(owner, input)
+        return protectedOperation(id, 'manual', false, () => manager.begin(owner, input))
     })
     handleManual(MANUAL.LIST, (manager, owner) => manager.list(owner))
     handleManual(MANUAL.FINISH, (manager, owner, input) => {
@@ -255,11 +274,22 @@ export function registerDatabaseIPC(): void {
         if (typeof tabId !== 'string' || tabId.length > 255 || typeof transactionId !== 'string' || transactionId.length > 64 || (action !== 'commit' && action !== 'rollback')) throw new Error('Invalid transaction request.')
         return manager.finish(owner, tabId, transactionId, action)
     })
-    handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => manager.run(owner, input))
-    handleExecution<QueryExecutionOutcome>(EXECUTION.PREVIEW, (manager, owner, input) => manager.preview(owner, input))
-    handleExecution<QueryExecutionOutcome>(EXECUTION.EXPLAIN, (manager, owner, input) => manager.explain(owner, input))
-    handleExecution<QueryBatchResult>(EXECUTION.RUN_BATCH, (manager, owner, input) => manager.runBatch(owner, input))
+    handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => protectedQuery(input, 'query', () => manager.run(owner, input)))
+    handleExecution<QueryExecutionOutcome>(EXECUTION.PREVIEW, (manager, owner, input) => protectedQuery(input, 'preview', () => manager.preview(owner, input)))
+    handleExecution<QueryExecutionOutcome>(EXECUTION.EXPLAIN, (manager, owner, input) => protectedQuery(input, 'explain', () => manager.explain(owner, input)))
+    handleExecution<QueryBatchResult>(EXECUTION.RUN_BATCH, (manager, owner, input) => protectedQuery(input, 'query', () => manager.runBatch(owner, input)))
     handleExecution<QueryCancellationResult>(EXECUTION.CANCEL, (manager, owner, input) => manager.cancel(owner, typeof input === 'string' ? input : ''))
+
+    handle(PROTECTION.GET, id => getConnectionPolicy(validateConnectionId(id)))
+    handle(PROTECTION.SET, (rawId, environment) => {
+        const id = validateConnectionId(rawId)
+        return changeConnection(id, async () => {
+            if (connectionManager.getConnections().some(session => session.connectionId === id && session.status !== 'disconnected')) throw new Error('Disconnect before changing protection settings.')
+            const profile = await connectionProfileService.get(id)
+            if (!profile) throw new Error('Connection profile not found.')
+            return setConnectionPolicy(id, environment)
+        })
+    })
 
     // -------------------------------------
     // Connection profiles
@@ -434,11 +464,11 @@ export function registerDatabaseIPC(): void {
 
     handle(
         CHANNELS.QUERY.EXECUTE,
-        (id, sql, options) => connectionManager.executeQuery(
+        (id, sql, options) => protectedOperation(validateConnectionId(id), 'legacy', false, () => connectionManager.executeQuery(
             validateConnectionId(id),
             validateSQL(sql),
             validateQueryOptions(options)
-        )
+        ))
     )
 
     // -------------------------------------
@@ -447,9 +477,7 @@ export function registerDatabaseIPC(): void {
 
     handle(
         CHANNELS.TRANSACTION.BEGIN,
-        id => connectionManager.beginTransaction(
-            validateConnectionId(id)
-        )
+        id => protectedOperation(validateConnectionId(id), 'manual', false, () => connectionManager.beginTransaction(validateConnectionId(id)))
     )
 
     handle(
@@ -516,9 +544,8 @@ export function unregisterDatabaseIPC(): void {
     for (const channel of Object.values(MANUAL)) ipcMain.removeHandler(channel)
     executionManager?.shutdown()
     executionManager = null
-    ipcMain.removeHandler(EXECUTION.RUN)
-    ipcMain.removeHandler(EXECUTION.RUN_BATCH)
-    ipcMain.removeHandler(EXECUTION.CANCEL)
+    for (const channel of Object.values(EXECUTION)) ipcMain.removeHandler(channel)
+    for (const channel of Object.values(PROTECTION)) ipcMain.removeHandler(channel)
 
     const groups = Object.values(CHANNELS)
 

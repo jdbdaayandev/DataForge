@@ -1,3 +1,7 @@
+import { useSqlDiagnostics } from '@/features/sql-editor/diagnostics/useSqlDiagnostics'
+import SqlProblemsPanel from '@/features/sql-editor/diagnostics/SqlProblemsPanel'
+import ConnectionProtectionDialog from '@/features/connections/components/ConnectionProtectionDialog'
+import { useConnectionProtection } from '@/features/connections/hooks/useConnectionProtection'
 import GuardianDialog, { type GuardianReview } from '@/features/sql-editor/components/GuardianDialog'
 import { analyzeSqlRisk } from '@shared/utils/sql-risk.utils'
 import TransactionToolbar from '@/features/sql-editor/components/TransactionToolbar'
@@ -51,7 +55,13 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     const transactionBusy = useManualTransactionStore(s => s.busy)
     const transactionSynced = useManualTransactionStore(s => s.synchronized)
     const contextLocked = !!transaction || transactionBusy || !transactionSynced
-    const canRun = !transactionBusy && transactionSynced && (!transaction || transaction.state === 'active') && ready && active && context.connected && !context.loading && !context.error && !!tab.databaseName && context.names.includes(tab.databaseName) && !!tab.sql.trim()
+    const epoch = useConnectionSessionStore(s => tab.connectionId ? s.sessions[tab.connectionId]?.connectedAt : undefined)
+    const [analysisEnabled, setAnalysisEnabled] = useState(true)
+    const diagnostics = useSqlDiagnostics(ready ? instance.current : null, active, analysisEnabled, tab.sql, context.connected ? tab.connectionId : undefined, context.connected ? epoch : undefined, tab.databaseName)
+    const protection = useConnectionProtection(tab.connectionId, active, epoch)
+    const [protectionOpen, setProtectionOpen] = useState(false)
+    const policy = protection?.policy
+    const canRun = !!policy && !policy.readOnly && !transactionBusy && transactionSynced && (!transaction || transaction.state === 'active') && ready && active && context.connected && !context.loading && !context.error && !!tab.databaseName && context.names.includes(tab.databaseName) && !!tab.sql.trim()
     const wordWrap = wrap ?? preferences.wordWrap
     const clamp = (value: number) => Math.min(75, Math.max(15, value))
 
@@ -99,13 +109,13 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
             return
         }
         const risk = explain ? null : analyzeSqlRisk(sql)
-        const warning = explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
+        const warning = (policy?.requireEnhancedReview ? 'STAGING: Review the target and consequences. ' : '') + (explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
             ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
-            : 'SQL may modify data permanently.'
+            : 'SQL may modify data permanently.')
         const transactionBefore = useManualTransactionStore.getState().transactions[tab.id]?.transactionId
         const accepted = await new Promise<boolean>(resolve => {
             decision.current = resolve
-            setReview({ sql, target: `${session.name} / ${live.databaseName}`, count, warning, risk, explain, previewRequest: !batch && !explain && !transactionBefore ? { tabId: tab.id, connectionId: live.connectionId!, expectedConnectedAt: session.connectedAt!, databaseName: live.databaseName!, sql } : undefined })
+            setReview({ enhancedReview: policy?.requireEnhancedReview === true && !explain, sql, target: `${session.name} / ${live.databaseName}`, count, warning, risk, explain, previewRequest: !batch && !explain && !transactionBefore ? { tabId: tab.id, connectionId: live.connectionId!, expectedConnectedAt: session.connectedAt!, databaseName: live.databaseName!, sql } : undefined })
         })
         if (!accepted) return
         const txState = useManualTransactionStore.getState()
@@ -124,7 +134,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         }
         setCollapsed(false)
         setMaximized(false)
-        const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql, guardianReviewed: risk?.requiresReview === true }
+        const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql, guardianReviewed: risk?.requiresReview === true || policy?.requireEnhancedReview === true }
         if (explain) void execution.explain(input)
         else if (batch) void execution.runBatch(input)
         else void execution.run(input)
@@ -165,14 +175,25 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         instance.current?.focus()
     }
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        {protectionOpen && active && <ConnectionProtectionDialog onClose={() => setProtectionOpen(false)}/>}
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1 text-xs"><strong className={policy?.readOnly ? "text-danger" : policy?.requireEnhancedReview ? "text-warning" : "text-muted"}>{!tab.connectionId ? "No connection" : policy ? policy.environment.toUpperCase() : protection?.error ? "Protection unavailable" : "Checking protection…"}</strong><span>{policy?.readOnly ? "SQL blocked · browse only" : protection?.error ?? ""}</span><button className="ml-auto rounded border border-border px-2 py-1" disabled={execution.running || !!review} onClick={() => setProtectionOpen(true)}>Protection settings</button></div>
         {review && <GuardianDialog review={review} onDecision={settleReview}/>}
         <SqlEditorToolbar contextLocked={contextLocked} batchBlocked={!!transaction} running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onExplain={() => executeSql(false, true)} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
-        <TransactionToolbar tabId={tab.id} active={active} running={execution.running}/>
+        <TransactionToolbar beginBlocked={!policy || policy.requireEnhancedReview} tabId={tab.id} active={active} running={execution.running}/>
         <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                     <SqlEditor onExecute={run} readOnly={execution.running || !!review} value={tab.sql} onChange={edit} onMount={mountEditor} onPositionChange={setPosition} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
                 </div>
+                <SqlProblemsPanel findings={diagnostics.findings} checking={diagnostics.checking} enabled={analysisEnabled} onToggle={() => setAnalysisEnabled(v => !v)} onNavigate={item => {
+                    const editorInstance = instance.current
+                    const model = editorInstance?.getModel()
+                    if (!editorInstance || !model || model.getValue() !== tab.sql) return
+                    const position = model.getPositionAt(item.start)
+                    editorInstance.setPosition(position)
+                    editorInstance.revealPositionInCenter(position)
+                    editorInstance.focus()
+                }}/>
                 <SqlEditorStatusBar position={position} lineCount={tab.sql.split(/\r\n|\r|\n/).length} characterCount={tab.sql.length} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
             </div>
             {!maximized && !collapsed && <div role="separator" aria-label="Resize query results" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={75} aria-valuenow={Math.round(percent)} tabIndex={0} className="flex h-2 shrink-0 touch-none cursor-row-resize items-center justify-center bg-surface hover:bg-primary/30 focus-visible:bg-primary/30" onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); drag.current = { y: e.clientY, percent }; e.currentTarget.setPointerCapture(e.pointerId) }} onPointerMove={e => { const start = drag.current; const height = body.current?.clientHeight; if (start && height) setPercent(clamp(start.percent + (start.y - e.clientY) / height * 100)) }} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setPercent(v => clamp(v + (e.key === 'ArrowUp' ? 5 : -5))) } }}><div className="h-0.5 w-8 rounded bg-muted"/></div>}

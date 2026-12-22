@@ -1,3 +1,4 @@
+import type { ConnectionEnvironment, ConnectionProtectionPolicy } from './connection-protection.types'
 import type { ManualTransactionContext, ManualTransactionInfo, ManualTransactionFinish } from './manual-transaction.types'
 import type { QueryBatchResult } from './query-batch.types'
 import type { ConnectionInfo, ConnectionProfile, ConnectionTestResult, DatabaseInfo, SchemaInfo, TableInfo, TableReference, TableStructure, TableDataResult, PaginationOptions, QueryOptions, QueryResult, DatabaseErrorInfo } from './database.types'
@@ -15,6 +16,10 @@ export interface DatabaseSessionInfo extends ConnectionInfo {
 }
 
 export interface DatabaseAPI {
+    protection: {
+        get(id: string): Promise<IPCResult<ConnectionProtectionPolicy>>
+        set(id: string, environment: ConnectionEnvironment): Promise<IPCResult<ConnectionProtectionPolicy>>
+    }
     profiles: {
         list(): Promise<IPCResult<ConnectionProfile[]>>
         get(connectionId: string): Promise<IPCResult<ConnectionProfile>>

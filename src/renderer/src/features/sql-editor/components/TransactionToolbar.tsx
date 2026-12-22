@@ -5,12 +5,13 @@ import { Database, Check, Undo2, RefreshCw } from 'lucide-react'
 import { useManualTransactionStore } from '../stores/manual-transaction.store'
 
 interface Props {
+    beginBlocked?: boolean
     tabId: string
     active: boolean
     running: boolean
 }
 
-export default function TransactionToolbar({ tabId, active, running }: Props): React.JSX.Element {
+export default function TransactionToolbar({ tabId, active, running, beginBlocked = false }: Props): React.JSX.Element {
     const transaction = useManualTransactionStore(s => s.transactions[tabId])
     const busy = useManualTransactionStore(s => s.busy)
     const synchronized = useManualTransactionStore(s => s.synchronized)
@@ -41,7 +42,7 @@ export default function TransactionToolbar({ tabId, active, running }: Props): R
     const connectionId = tab?.type === 'query' ? tab.connectionId : undefined
     const session = useConnectionSessionStore(s => connectionId ? s.sessions[connectionId] : undefined)
     const pending = useConnectionSessionStore(s => !!connectionId && s.pendingIds.includes(connectionId))
-    const canBegin = active && !running && !busy && synchronized && !transaction && !pending && session?.status === 'connected' && !!session.connectedAt && tab?.type === 'query' && !!tab.databaseName
+    const canBegin = !beginBlocked && active && !running && !busy && synchronized && !transaction && !pending && session?.status === 'connected' && !!session.connectedAt && tab?.type === 'query' && !!tab.databaseName
 
     async function begin(): Promise<void> {
         if (!canBegin || !window.confirm('Start a read-only transaction? Finish it before closing this tab or disconnecting.')) return

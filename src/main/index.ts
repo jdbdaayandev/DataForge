@@ -4,6 +4,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerWindowIPC, registerWindowEvents } from './ipc/window.ipc'
 import { registerDatabaseIPC, registerDatabaseWindow, unregisterDatabaseIPC } from './ipc/database.ipc'
 import { registerDatabaseDrivers, connectionManager, connectionRepository, credentialService } from './database'
+import { createBrandIcon } from './windows/branding-icon'
 import { createSplashWindow } from './windows/splash.window'
 
 let shutdownStarted = false
@@ -20,6 +21,7 @@ function closeSplash(): void {
 
 async function createWindow(): Promise<void> {
     const window = new BrowserWindow({
+        icon: createBrandIcon(),
         width: 1440,
         height: 900,
         minWidth: 900,

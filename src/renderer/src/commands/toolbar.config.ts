@@ -28,10 +28,6 @@ export const toolbarGroups: ToolbarGroup[] = [
                 label: 'Query'
             },
             {
-                command: 'table.new',
-                label: 'Table'
-            },
-            {
                 command: 'tools.erd',
                 label: 'Model'
             }

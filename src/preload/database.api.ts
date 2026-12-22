@@ -34,6 +34,7 @@ export const databaseAPI: DatabaseAPI = {
         }
     },
     metadata: {
+        charsets: (id, epoch) => ipcRenderer.invoke(CHANNELS.METADATA.CHARSETS, id, epoch),
         version: id => ipcRenderer.invoke(CHANNELS.METADATA.VERSION, id),
         databases: id => ipcRenderer.invoke(CHANNELS.METADATA.DATABASES, id),
         schemas: (id, databaseName) => ipcRenderer.invoke(CHANNELS.METADATA.SCHEMAS, id, databaseName),

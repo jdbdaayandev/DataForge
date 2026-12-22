@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import {
     usePreferencesStore
 } from '../stores/preferences.store'
@@ -15,10 +16,6 @@ export default function EditorSettings():
         state => state.updatePreference
     )
 
-    const selectClass = `
-        h-8 rounded-md border border-border
-        bg-background px-3 text-xs
-    `
 
     return (
 
@@ -29,30 +26,18 @@ export default function EditorSettings():
                 description="Font size used in the SQL editor."
             >
 
-                <select
+                <Select
                     aria-label="Editor font size"
                     value={editor.fontSize}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('editor', {
 
                             fontSize: Number(event.target.value)
                         })
-                    }}
-                >
-
-                    {[12, 13, 14, 15, 16, 18, 20].map(size => (
-
-                        <option key={size} value={size}>
-
-                            {size}px
-
-                        </option>
-
-                    ))}
-
-                </select>
+                    }}    options={[12, 13, 14, 15, 16, 18, 20].map(size => ({ value: String(size), label: `${size}px` }))}
+                />
 
             </PreferenceRow>
 
@@ -61,30 +46,18 @@ export default function EditorSettings():
                 description="Number of spaces used for indentation."
             >
 
-                <select
+                <Select
                     aria-label="Editor tab size"
                     value={editor.tabSize}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('editor', {
 
                             tabSize: Number(event.target.value)
                         })
-                    }}
-                >
-
-                    {[2, 4, 8].map(size => (
-
-                        <option key={size} value={size}>
-
-                            {size} spaces
-
-                        </option>
-
-                    ))}
-
-                </select>
+                    }}    options={[2, 4, 8].map(size => ({ value: String(size), label: `${size} spaces` }))}
+                />
 
             </PreferenceRow>
 

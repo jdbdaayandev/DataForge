@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron'
+import { BRAND_ICON_DATA_URL } from './branding-icon'
 
 function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, char => ({
@@ -9,7 +10,7 @@ function escapeHtml(value: string): string {
 function renderSplash(): string {
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
 <title>DataForge Studio</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:13px 'Segoe UI',sans-serif;color:#e2e8f0;background:#080e1c;overflow:hidden;user-select:none}
@@ -18,8 +19,8 @@ function renderSplash(): string {
 .aurora{position:absolute;inset:-30%;z-index:-1;background:radial-gradient(ellipse at 20% 40%,#2563eb35,transparent 45%),radial-gradient(ellipse at 80% 60%,#7048e830,transparent 40%);animation:drift 9s ease-in-out infinite alternate}
 @keyframes drift{to{transform:translate(5%,-4%) rotate(8deg)}}
 .schema{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.27}
-.logo{width:72px;height:72px;border-radius:19px;display:grid;place-items:center;background:linear-gradient(135deg,#60a5fa,#1d4ed8);border:1px solid #93c5fd80;box-shadow:0 0 40px #2563eb70;animation:glow 3s ease-in-out infinite alternate}
-@keyframes glow{to{box-shadow:0 0 58px #2563ebaa}}
+.logo{width:72px;height:72px;display:grid;place-items:center}
+.logo img{width:100%;height:100%;object-fit:contain;display:block}
 h1{font-size:32px;letter-spacing:-1px;margin:17px 0 5px;color:#f8fafc}.subtitle{font-size:11px;letter-spacing:1.6px;color:#94a3b8;text-transform:uppercase}
 .track{width:330px;max-width:80%;height:4px;border-radius:8px;background:#29374e;overflow:hidden;margin-top:35px}.track:after{content:'';display:block;width:38%;height:100%;border-radius:8px;background:linear-gradient(90deg,#2563eb,#67e8f9);animation:progress 1.6s ease-in-out infinite}
 @keyframes progress{from{transform:translateX(-105%)}to{transform:translateX(270%)}}
@@ -28,7 +29,7 @@ footer{position:absolute;bottom:0;left:25px;right:25px;border-top:1px solid #94a
 @media(prefers-reduced-motion:reduce){.aurora,.logo,.track:after,.tip{animation:none}.tip:first-child{opacity:1}.track:after{transform:translateX(80%)}}
 </style></head><body><main class="scene"><div class="aurora"></div>
 <svg class="schema" viewBox="0 0 680 420" aria-hidden="true" fill="none" stroke="#6098ef"><path d="M0 290H75L115 250H165V195H210M0 310H95L135 270H185M680 150H590L550 190H510V235H465M680 170H610L570 210H540"/><rect x="35" y="112" width="105" height="75" rx="7"/><path d="M35 134H140M47 148H105M47 160H119M47 172H90"/><rect x="548" y="260" width="100" height="68" rx="7"/><path d="M548 280H648M560 292H624M560 304H635M560 316H605"/><g opacity=".4"><circle cx="660" cy="85" r="130"/><circle cx="660" cy="85" r="170"/><circle cx="660" cy="85" r="210"/></g></svg>
-<div class="content"><div class="logo"><svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="white" stroke-width="2.5"><ellipse cx="24" cy="10" rx="17" ry="7"/><path d="M7 10V36C7 46 41 46 41 36V10M7 23C7 33 41 33 41 23"/></svg></div>
+<div class="content"><div class="logo"><img src="${BRAND_ICON_DATA_URL}" alt=""></div>
 <h1>DataForge Studio</h1><div class="subtitle">Professional Database Management</div><div class="track" role="progressbar" aria-label="Application startup"></div><div class="status">Starting DataForge Studio...</div>
 <div class="info"><div class="tip"><strong>Your databases. One powerful workspace.</strong><span>Connect · Explore · Query · Manage</span></div><div class="tip"><strong>Smart data exploration</strong><span>Browse, sort and filter your records.</span></div><div class="tip"><strong>Personalized workspace</strong><span>Customize column layouts to suit your workflow.</span></div></div></div>
 <footer><span>© 2027 JDBDaayan</span><span>v${escapeHtml(app.getVersion())}</span></footer></main></body></html>`

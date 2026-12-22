@@ -1,3 +1,4 @@
+import { loadDatabaseCharsets } from '../database/metadata/database-charsets'
 import { CONNECTION_PROTECTION_CHANNELS as PROTECTION } from '../../shared/constants/connection-protection.channels'
 import { getConnectionPolicy, setConnectionPolicy, assertConnectionOperation } from '../database/protection/connection-policy.store'
 import { MANUAL_TRANSACTION_CHANNELS as MANUAL } from '../../shared/constants/manual-transaction.channels'
@@ -387,6 +388,12 @@ export function registerDatabaseIPC(): void {
     // -------------------------------------
     // Database metadata
     // -------------------------------------
+
+    handle(CHANNELS.METADATA.CHARSETS, (rawId, epoch) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch)) throw new Error('Invalid session.')
+        return loadDatabaseCharsets(() => connectionManager.resolveExecutionConfig(id, epoch))
+    })
 
     handle(
         CHANNELS.METADATA.VERSION,

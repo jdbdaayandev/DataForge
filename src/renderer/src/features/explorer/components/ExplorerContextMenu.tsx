@@ -1,3 +1,7 @@
+import DatabaseDesigner, { type DatabaseTarget } from '@/features/database-management/DatabaseDesigner'
+import ExistingTableDesigner from '@/features/table-designer/ExistingTableDesigner'
+import { useTableDesigner } from '@/features/table-designer/TableDesignerDialog'
+import { Database, DatabaseZap } from 'lucide-react'
 import {
     useEffect,
     useLayoutEffect,
@@ -106,7 +110,9 @@ function ensureInactive(id: string): void {
 }
 
 function getItems(
-    node: ExplorerNode
+    node: ExplorerNode,
+    openDatabase: (target: DatabaseTarget) => void,
+    openExisting: (target: React.ComponentProps<typeof ExistingTableDesigner>["target"]) => void
 ): ContextMenuItem[] {
 
     const connectionId =
@@ -128,6 +134,19 @@ function getItems(
         ? sessionStore.pendingIds.includes(connectionId) ||
             sessionStore.getStatus(connectionId) === 'connecting'
         : false
+
+    const session = connectionId ? sessionStore.sessions[connectionId] : undefined
+    const ready = connected && !busy && typeof session?.connectedAt === 'number' && (session.engine === 'mysql' || session.engine === 'mariadb')
+    function requireTarget() {
+        const state = useConnectionSessionStore.getState()
+        const current = connectionId ? state.sessions[connectionId] : undefined
+        if (!connectionId || state.pendingIds.includes(connectionId) || current?.status !== 'connected' || typeof current.connectedAt !== 'number' || current.connectedAt !== session?.connectedAt || (current.engine !== 'mysql' && current.engine !== 'mariadb')) throw new Error('Connection changed. Reopen the context menu.')
+        return { connectionId, connectedAt: current.connectedAt }
+    }
+    function databaseAction(action: DatabaseTarget['action']): void {
+        if (action !== 'create' && (node.type !== 'database' || !node.databaseName || node.isSystem)) return
+        openDatabase({ ...requireTarget(), action, databaseName: action === 'create' ? undefined : node.databaseName })
+    }
 
     const copyName: ContextMenuItem = {
 
@@ -233,6 +252,8 @@ function getItems(
 
             separator(),
 
+            { label: 'New Database', icon: Database, disabled: !ready, action: () => databaseAction('create') },
+
             newQuery,
 
             refresh,
@@ -333,9 +354,14 @@ function getItems(
             {
                 label: 'New Table',
                 icon: Table2,
-                disabled: true
+                disabled: !ready || !node.databaseName || Boolean(node.isSystem),
+                action: () => { if (node.databaseName && !node.isSystem && !useTableDesigner.getState().target) useTableDesigner.getState().open({ ...requireTarget(), databaseName: node.databaseName }) }
             },
 
+            ...(node.type === 'database' ? [
+                { label: 'Alter Database', icon: DatabaseZap, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => databaseAction('alter') },
+                { label: 'Drop Database', icon: Trash2, danger: true, disabled: !ready || !node.databaseName || Boolean(node.isSystem), action: () => databaseAction('drop') }
+            ] : []),
             {
                 label: 'Database Properties',
                 disabled: true
@@ -367,7 +393,8 @@ function getItems(
 
                 icon: Pencil,
 
-                disabled: true
+                disabled: !ready || node.type !== 'table' || !node.databaseName || Boolean(node.isSystem),
+                action: () => { if (node.type === 'table' && node.databaseName && !node.isSystem) openExisting({ ...requireTarget(), databaseName: node.databaseName, tableName: node.tableName ?? node.name }) }
             },
 
             {
@@ -544,9 +571,12 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
 
     }, [contextMenu, close])
 
-    if (!contextMenu) return null
+    const [databaseTarget, setDatabaseTarget] = useState<DatabaseTarget | null>(null)
+    const [existingTarget, setExistingTarget] = useState<React.ComponentProps<typeof ExistingTableDesigner>['target'] | null>(null)
+    const dialogs = <>{databaseTarget && <DatabaseDesigner target={databaseTarget} onClose={() => setDatabaseTarget(null)} />}{existingTarget && <ExistingTableDesigner target={existingTarget} onClose={() => setExistingTarget(null)} />}</>
+    if (!contextMenu) return dialogs
 
-    const items = getItems(contextMenu.node)
+    const items = getItems(contextMenu.node, setDatabaseTarget, setExistingTarget)
 
     async function handleAction(
         item: ContextMenuItem
@@ -575,7 +605,7 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
         }
     }
 
-    return createPortal(
+    return <>{dialogs}{createPortal(
 
         <div
             ref={menuRef}
@@ -644,5 +674,5 @@ export default function ExplorerContextMenu(): React.JSX.Element | null {
         </div>,
 
         document.body
-    )
+    )}</>
 }

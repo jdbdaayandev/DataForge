@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import {
     usePreferencesStore
 } from '../stores/preferences.store'
@@ -19,10 +20,6 @@ export default function DataGridSettings():
         state => state.updatePreference
     )
 
-    const selectClass = `
-        h-8 rounded-md border border-border
-        bg-background px-3 text-xs
-    `
 
     const rowHeight = {
 
@@ -43,30 +40,18 @@ export default function DataGridSettings():
                 description="Default number of records loaded per page."
             >
 
-                <select
+                <Select
                     aria-label="Rows per page"
                     value={dataGrid.pageSize}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('dataGrid', {
 
                             pageSize: Number(event.target.value)
                         })
-                    }}
-                >
-
-                    {[100, 250, 500, 1000, 5000].map(size => (
-
-                        <option key={size} value={size}>
-
-                            {size.toLocaleString()}
-
-                        </option>
-
-                    ))}
-
-                </select>
+                    }}    options={[100, 250, 500, 1000, 5000].map(size => ({ value: String(size), label: size.toLocaleString() }))}
+                />
 
             </PreferenceRow>
 
@@ -75,10 +60,10 @@ export default function DataGridSettings():
                 description="Control the height of data grid rows."
             >
 
-                <select
+                <Select
                     aria-label="Row density"
                     value={dataGrid.rowDensity}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('dataGrid', {
@@ -86,28 +71,8 @@ export default function DataGridSettings():
                             rowDensity:
                                 event.target.value as RowDensity
                         })
-                    }}
-                >
-
-                    <option value="compact">
-
-                        Compact
-
-                    </option>
-
-                    <option value="comfortable">
-
-                        Comfortable
-
-                    </option>
-
-                    <option value="spacious">
-
-                        Spacious
-
-                    </option>
-
-                </select>
+                    }}    options={[{ value: "compact", label: "Compact" }, { value: "comfortable", label: "Comfortable" }, { value: "spacious", label: "Spacious" }]}
+                />
 
             </PreferenceRow>
 

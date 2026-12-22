@@ -38,6 +38,7 @@ export interface DatabaseAPI {
         onStatusChanged(callback: (session: DatabaseSessionInfo) => void): () => void
     }
     metadata: {
+        charsets(connectionId: string, expectedConnectedAt: number): Promise<IPCResult<import('./database-charset.types').DatabaseCharsetInfo[]>>
         version(connectionId: string): Promise<IPCResult<string>>
         databases(connectionId: string): Promise<IPCResult<DatabaseInfo[]>>
         schemas(connectionId: string, databaseName: string): Promise<IPCResult<SchemaInfo[]>>

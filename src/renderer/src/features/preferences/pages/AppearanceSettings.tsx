@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import {
     Sun,
     Moon,
@@ -211,7 +212,7 @@ export default function AppearanceSettings():
                     title="Interface font size"
                     description="Adjust the application's base text scale."
                 >
-                    <select
+                    <Select
                         aria-label="Interface font size"
                         value={fontSize}
                         onChange={event => {
@@ -219,17 +220,8 @@ export default function AppearanceSettings():
                                 fontSize: Number(event.target.value)
                             })
                         }}
-                        className="
-                            h-8 rounded-md border border-border
-                            bg-background px-3 text-xs
-                        "
-                    >
-                        {[12, 13, 14, 15, 16].map(size => (
-                            <option key={size} value={size}>
-                                {size}px
-                            </option>
-                        ))}
-                    </select>
+                        className="min-w-[140px]"    options={[12, 13, 14, 15, 16].map(size => ({ value: String(size), label: `${size}px` }))}
+                />
                 </PreferenceRow>
 
             </section>

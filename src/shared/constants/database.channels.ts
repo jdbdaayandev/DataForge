@@ -23,6 +23,7 @@ export const DATABASE_CHANNELS = {
 
     METADATA: {
         VERSION: 'database:metadata:version',
+        CHARSETS: 'database:metadata:charsets',
         DATABASES: 'database:metadata:databases',
         SCHEMAS: 'database:metadata:schemas',
         TABLES: 'database:metadata:tables',

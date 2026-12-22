@@ -1,3 +1,4 @@
+import Select from '@/components/ui/Select'
 import {
     usePreferencesStore
 } from '../stores/preferences.store'
@@ -15,10 +16,6 @@ export default function DatabaseSettings():
         state => state.updatePreference
     )
 
-    const selectClass = `
-        h-8 rounded-md border border-border
-        bg-background px-3 text-xs
-    `
 
     return (
 
@@ -42,10 +39,10 @@ export default function DatabaseSettings():
                 description="Maximum time allowed to establish a connection."
             >
 
-                <select
+                <Select
                     aria-label="Connection timeout"
                     value={database.connectionTimeout}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('database', {
@@ -53,20 +50,8 @@ export default function DatabaseSettings():
                             connectionTimeout:
                                 Number(event.target.value)
                         })
-                    }}
-                >
-
-                    {[5, 10, 15, 30, 60].map(seconds => (
-
-                        <option key={seconds} value={seconds}>
-
-                            {seconds} seconds
-
-                        </option>
-
-                    ))}
-
-                </select>
+                    }}    options={[5, 10, 15, 30, 60].map(seconds => ({ value: String(seconds), label: `${seconds} seconds` }))}
+                />
 
             </PreferenceRow>
 
@@ -75,10 +60,10 @@ export default function DatabaseSettings():
                 description="Default timeout for future query execution."
             >
 
-                <select
+                <Select
                     aria-label="Query timeout"
                     value={database.queryTimeout}
-                    className={selectClass}
+                    className="min-w-[140px]"
                     onChange={event => {
 
                         updatePreference('database', {
@@ -86,20 +71,8 @@ export default function DatabaseSettings():
                             queryTimeout:
                                 Number(event.target.value)
                         })
-                    }}
-                >
-
-                    {[15, 30, 60, 120, 300].map(seconds => (
-
-                        <option key={seconds} value={seconds}>
-
-                            {seconds} seconds
-
-                        </option>
-
-                    ))}
-
-                </select>
+                    }}    options={[15, 30, 60, 120, 300].map(seconds => ({ value: String(seconds), label: `${seconds} seconds` }))}
+                />
 
             </PreferenceRow>
 

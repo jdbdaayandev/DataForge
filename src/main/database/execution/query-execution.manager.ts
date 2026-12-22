@@ -1,3 +1,4 @@
+import { enforceQueryGuardian } from './query-guardian.guard'
 import { buildExplainSql } from './explain-sql.validator'
 import type { ManualTransactionManager } from './manual-transaction.manager'
 import { parseSqlScript } from '@shared/utils/sql-script.parser'
@@ -22,6 +23,7 @@ export class QueryExecutionManager {
     async run(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {
         if (this.closed) throw new Error('Execution manager is shutting down.')
         const request = validateQueryExecution(input)
+        enforceQueryGuardian(request, false)
         const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)
         if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
         const entry = this.registry.register(request, ownerId)
@@ -63,6 +65,7 @@ export class QueryExecutionManager {
         if (this.closed) throw new Error('Execution manager is shutting down.')
         const request = validateQueryExecution(input)
         if (this.manual?.route(ownerId, request) || request.transactionId) throw new Error('Run All is not supported inside manual transactions yet.')
+        enforceQueryGuardian(request, true)
         const statements = parseSqlScript(request.sql)
         if (!statements.length) throw new Error('No executable statements.')
         const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)

@@ -8,6 +8,7 @@ export interface QueryExecutionRequest {
     expectedConnectedAt: number
     databaseName?: string
     sql: string
+    guardianReviewed?: boolean
 }
 
 export type QueryExecutionOutcome =

@@ -10,5 +10,6 @@ export function validateQueryExecution(input: unknown): QueryExecutionRequest {
     if (r.databaseName !== undefined && (typeof r.databaseName !== 'string' || !r.databaseName.trim() || r.databaseName.length > 255 || r.databaseName.includes('\0'))) throw new Error('Invalid database name.')
     if (r.tabId !== undefined && (typeof r.tabId !== 'string' || !r.tabId.trim() || r.tabId.length > 255 || r.tabId.includes('\0'))) throw new Error('Invalid tab ID.')
     if (r.transactionId !== undefined && (typeof r.transactionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.transactionId) || !r.tabId)) throw new Error('Invalid transaction identity.')
-    return { tabId: r.tabId as string | undefined, transactionId: r.transactionId as string | undefined, requestId: r.requestId.toLowerCase(), connectionId: r.connectionId, expectedConnectedAt: r.expectedConnectedAt, databaseName: r.databaseName as string | undefined, sql: r.sql }
+    if (r.guardianReviewed !== undefined && typeof r.guardianReviewed !== 'boolean') throw new Error('Invalid Guardian review flag.')
+    return { guardianReviewed: r.guardianReviewed === true, tabId: r.tabId as string | undefined, transactionId: r.transactionId as string | undefined, requestId: r.requestId.toLowerCase(), connectionId: r.connectionId, expectedConnectedAt: r.expectedConnectedAt, databaseName: r.databaseName as string | undefined, sql: r.sql }
 }

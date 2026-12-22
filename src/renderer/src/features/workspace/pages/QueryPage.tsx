@@ -1,3 +1,5 @@
+import GuardianDialog, { type GuardianReview } from '@/features/sql-editor/components/GuardianDialog'
+import { analyzeSqlRisk } from '@shared/utils/sql-risk.utils'
 import TransactionToolbar from '@/features/sql-editor/components/TransactionToolbar'
 import { useManualTransactionStore } from '@/features/sql-editor/stores/manual-transaction.store'
 import { formatSql } from '@/features/sql-editor/utils/sql-format.utils'
@@ -19,6 +21,15 @@ import { useQueryContext } from '@/features/sql-editor/hooks/useQueryContext'
 import type { SqlEditorPosition } from '@/features/sql-editor/types/sql-editor.types'
 
 export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element {
+    const [review, setReview] = useState<GuardianReview | null>(null)
+    const decision = useRef<((accepted: boolean) => void) | null>(null)
+    function settleReview(accepted: boolean) {
+        const resolve = decision.current
+        decision.current = null
+        setReview(null)
+        resolve?.(accepted)
+    }
+    useEffect(() => () => { decision.current?.(false); decision.current = null }, [])
     const formatRef = useRef<() => void>(() => {})
     const runAllRef = useRef<() => void>(() => {})
     const instance = useRef<editor.IStandaloneCodeEditor | null>(null)
@@ -54,7 +65,9 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         const current = useTabsStore.getState().tabs.find(t => t.id === tab.id)
         if (current?.type === 'query' && current.sql !== sql) updateQuery(tab.id, sql)
     }
-    function executeSql(batch: boolean, explain = false) {
+    useEffect(() => { if (!active && decision.current) settleReview(false) }, [active])
+    async function executeSql(batch: boolean, explain = false) {
+        if (decision.current) return
         if (((batch || explain) && useManualTransactionStore.getState().transactions[tab.id]) || !canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
         const editorInstance = instance.current
         const model = editorInstance?.getModel()
@@ -85,11 +98,22 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
             window.alert(error instanceof Error ? error.message : 'Unable to parse SQL.')
             return
         }
-        const preview = sql.slice(0, 2000) + (sql.length > 2000 ? '\n… (preview truncated)' : '')
+        const risk = explain ? null : analyzeSqlRisk(sql)
         const warning = explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
             ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
             : 'SQL may modify data permanently.'
-        if (!window.confirm(` ${explain ? 'Explain' : 'Execute'} ${count} SQL statement(s) on ${session.name} / ${live.databaseName}?\n\n${preview}\n\n${warning}`)) return
+        const transactionBefore = useManualTransactionStore.getState().transactions[tab.id]?.transactionId
+        const accepted = await new Promise<boolean>(resolve => {
+            decision.current = resolve
+            setReview({ sql, target: `${session.name} / ${live.databaseName}`, count, warning, risk, explain })
+        })
+        if (!accepted) return
+        const txState = useManualTransactionStore.getState()
+        const currentTransaction = txState.transactions[tab.id]
+        if (txState.busy || !txState.synchronized || currentTransaction?.transactionId !== transactionBefore || (currentTransaction && (currentTransaction.state !== 'active' || batch || explain))) {
+            window.alert('Transaction context changed. Review the SQL and try again.')
+            return
+        }
         const latest = useTabsStore.getState()
         const latestTab = latest.tabs.find(t => t.id === tab.id)
         const latestSessions = useConnectionSessionStore.getState()
@@ -100,7 +124,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         }
         setCollapsed(false)
         setMaximized(false)
-        const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql }
+        const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql, guardianReviewed: risk?.requiresReview === true }
         if (explain) void execution.explain(input)
         else if (batch) void execution.runBatch(input)
         else void execution.run(input)
@@ -141,12 +165,13 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         instance.current?.focus()
     }
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        {review && <GuardianDialog review={review} onDecision={settleReview}/>}
         <SqlEditorToolbar contextLocked={contextLocked} batchBlocked={!!transaction} running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onExplain={() => executeSql(false, true)} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
         <TransactionToolbar tabId={tab.id} active={active} running={execution.running}/>
         <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 overflow-hidden">
-                    <SqlEditor onExecute={run} readOnly={execution.running} value={tab.sql} onChange={edit} onMount={mountEditor} onPositionChange={setPosition} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
+                    <SqlEditor onExecute={run} readOnly={execution.running || !!review} value={tab.sql} onChange={edit} onMount={mountEditor} onPositionChange={setPosition} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
                 </div>
                 <SqlEditorStatusBar position={position} lineCount={tab.sql.split(/\r\n|\r|\n/).length} characterCount={tab.sql.length} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
             </div>

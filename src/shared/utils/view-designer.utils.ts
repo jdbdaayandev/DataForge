@@ -10,6 +10,7 @@ function target(database: string, view: string): string {
 }
 
 export function normalizeViewSelect(source: string): string {
+    if (/[^\x20-\x7e\t\r\n]/.test(source.replace(/'(?:''|[^'])*'|`(?:``|[^`])*`/g, ' '))) throw new Error('Unsupported characters outside quoted SQL.')
     const sql = source.trim()
     if (!/^SELECT\b/i.test(sql)) throw new Error('A view definition must begin with SELECT.')
     // Deliberately conservative until SQL-mode-aware parsing is available.
@@ -40,4 +41,13 @@ export function generateViewDDL(mode: 'create' | 'alter', definition: ViewDefini
 
 export function generateViewDropDDL(database: string, view: string): string {
     return `DROP VIEW ${target(database, view)};`
+}
+
+/** Preserve only a verified, conservatively supported server account. */
+export function generateAlterViewDDL(definition: ViewDefinition, originalCreateSql: string, originalDefiner: string): string {
+    const match = /^CREATE\s+ALGORITHM\s*=\s*(?:UNDEFINED|MERGE|TEMPTABLE)\s+DEFINER\s*=\s*(`([A-Za-z0-9_.%$-]+)`@`([A-Za-z0-9_.%:$-]+)`)\s+SQL\s+SECURITY\s+/i.exec(originalCreateSql)
+    if (!match || `${match[2]}@${match[3]}` !== originalDefiner) throw new Error('Unsupported or inconsistent definer metadata; use a reviewed SQL script instead.')
+    const sql = generateViewDDL('alter', definition).replace(' SQL SECURITY ', ` DEFINER = ${match[1]} SQL SECURITY `)
+    if (parseSqlScript(sql).length !== 1) throw new Error('Invalid generated ALTER VIEW statement.')
+    return sql
 }

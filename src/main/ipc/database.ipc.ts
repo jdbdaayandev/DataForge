@@ -1,3 +1,4 @@
+import { loadViewMetadata } from '../database/metadata/view-metadata'
 import { loadTableProperties } from '../database/metadata/table-properties'
 import { loadDatabaseProperties } from '../database/metadata/database-properties'
 import { loadDatabaseCharsets } from '../database/metadata/database-charsets'
@@ -390,6 +391,14 @@ export function registerDatabaseIPC(): void {
     // -------------------------------------
     // Database metadata
     // -------------------------------------
+
+    handle(CHANNELS.METADATA.VIEW_METADATA, (rawId, epoch, database, view) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
+        if (typeof view !== 'string' || !view.length || view.length > 255 || view.includes('\0')) throw new Error('Invalid view name.')
+        return loadViewMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, view)
+    })
 
     handle(CHANNELS.METADATA.TABLE_PROPERTIES, (rawId, epoch, database, table) => {
         const id = validateConnectionId(rawId)

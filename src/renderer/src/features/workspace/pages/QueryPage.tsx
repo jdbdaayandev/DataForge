@@ -1,3 +1,5 @@
+import SqlHealthPanel from '@/features/sql-editor/health/SqlHealthPanel'
+import { resolveSqlQuickFix } from '@shared/utils/sql-health.utils'
 import SqlOptimizerPanel from '@/features/sql-editor/optimizer/SqlOptimizerPanel'
 import { useSqlDiagnostics } from '@/features/sql-editor/diagnostics/useSqlDiagnostics'
 import SqlProblemsPanel from '@/features/sql-editor/diagnostics/SqlProblemsPanel'
@@ -211,6 +213,29 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
                     if (!ed || !model || execution.running || decision.current || state.activeTabId !== tab.id || live?.type !== 'query' || live.sql !== original || model.getValue() !== original || ed.getOption(monaco.editor.EditorOption.readOnly)) return false
                     ed.pushUndoStop()
                     const applied = ed.executeEdits('dataforge.optimizer', [{ range: model.getFullModelRange(), text: candidate, forceMoveMarkers: true }])
+                    ed.pushUndoStop()
+                    ed.focus()
+                    return applied
+                }}/>
+                <SqlHealthPanel sql={tab.sql} active={active} disabled={!ready || execution.running || !!review} onNavigate={offset => {
+                    const ed = instance.current
+                    const model = ed?.getModel()
+                    if (!ed || !model || !active || model.getValue() !== tab.sql) return
+                    const pos = model.getPositionAt(offset)
+                    ed.setPosition(pos)
+                    ed.revealPositionInCenter(pos)
+                    ed.focus()
+                }} onApply={(original, candidate) => {
+                    const validated = resolveSqlQuickFix(tab.sql, original, candidate)
+                    if (validated === null) return false
+
+                    const ed = instance.current
+                    const model = ed?.getModel()
+                    const state = useTabsStore.getState()
+                    const live = state.tabs.find(t => t.id === tab.id)
+                    if (!ed || !model || execution.running || decision.current || state.activeTabId !== tab.id || live?.type !== 'query' || live.sql !== original || model.getValue() !== original || ed.getOption(monaco.editor.EditorOption.readOnly)) return false
+                    ed.pushUndoStop()
+                    const applied = ed.executeEdits('dataforge.health', [{ range: model.getFullModelRange(), text: validated, forceMoveMarkers: true }])
                     ed.pushUndoStop()
                     ed.focus()
                     return applied

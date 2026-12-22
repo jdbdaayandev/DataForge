@@ -9,22 +9,58 @@ import type {
 
 import {
     useEffect,
-    useRef
+    useRef,
+    useSyncExternalStore
 } from 'react'
 
-import {
-    LoaderCircle
-} from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
 
 import type {
     SqlEditorProps
 } from '../types/sql-editor.types'
 
 import {
-    DATAFORGE_LIGHT_THEME,
-    DATAFORGE_DARK_THEME,
+    useThemeStore,
+    type ResolvedTheme
+} from '@/stores/theme.store'
+
+import {
+    getSqlEditorThemeName,
     registerSqlEditorThemes
 } from '../themes/sql-editor.themes'
+
+// =========================================
+// System appearance subscription
+// =========================================
+
+const SYSTEM_THEME_QUERY =
+    '(prefers-color-scheme: dark)'
+
+function subscribeSystemTheme(
+    callback: () => void
+): () => void {
+
+    const media = window.matchMedia(
+        SYSTEM_THEME_QUERY
+    )
+
+    media.addEventListener('change', callback)
+
+    return () => {
+
+        media.removeEventListener(
+            'change',
+            callback
+        )
+    }
+}
+
+function getSystemTheme(): boolean {
+
+    return window.matchMedia(
+        SYSTEM_THEME_QUERY
+    ).matches
+}
 
 // =========================================
 // Register themes before editor creation
@@ -49,8 +85,6 @@ export default function SqlEditor({
 
     onPositionChange,
 
-    theme = 'light',
-
     readOnly = false,
 
     fontSize = 13,
@@ -64,6 +98,40 @@ export default function SqlEditor({
     onExecute
 
 }: SqlEditorProps): React.JSX.Element {
+
+    // -------------------------------------
+    // Application theme
+    // -------------------------------------
+
+    const theme = useThemeStore(
+        state => state.theme
+    )
+
+    const systemDark = useSyncExternalStore(
+
+        subscribeSystemTheme,
+
+        getSystemTheme,
+
+        () => false
+    )
+
+    const resolvedTheme: ResolvedTheme =
+
+        theme === 'system'
+
+            ? systemDark
+                ? 'dark'
+                : 'light'
+
+            : theme
+
+    const editorTheme =
+        getSqlEditorThemeName(resolvedTheme)
+
+    // -------------------------------------
+    // Callback references
+    // -------------------------------------
 
     const executeRef = useRef(onExecute)
 
@@ -79,16 +147,6 @@ export default function SqlEditor({
         onExecute,
         onPositionChange
     ])
-
-    // -------------------------------------
-    // Resolve editor theme
-    // -------------------------------------
-
-    const editorTheme = theme === 'dark'
-
-        ? DATAFORGE_DARK_THEME
-
-        : DATAFORGE_LIGHT_THEME
 
     // -------------------------------------
     // Editor mount

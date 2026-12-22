@@ -1,7 +1,22 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type Theme = 'light' | 'dark' | 'system'
+export type Theme =
+    | 'system'
+    | 'light'
+    | 'dark'
+    | 'sepia'
+    | 'graphite'
+    | 'amoled'
+    | 'nord'
+    | 'forest'
+    | 'dracula'
+    | 'ocean'
+    | 'solarized'
+    | 'paper'
+    | 'dark-sepia'
+
+export type ResolvedTheme = Exclude<Theme, 'system'>
 
 interface ThemeState {
     theme: Theme

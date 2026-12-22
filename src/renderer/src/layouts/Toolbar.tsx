@@ -26,10 +26,14 @@ import {
     useWorkspaceStore
 } from '@/stores/workspace.store'
 
+// =========================================
+// Main application toolbar
+// =========================================
+
 export default function Toolbar(): React.JSX.Element {
 
     const sidebarVisible = useWorkspaceStore(
-        (state) => state.sidebarVisible
+        state => state.sidebarVisible
     )
 
     const preferencesCommand = getCommand(
@@ -41,6 +45,8 @@ export default function Toolbar(): React.JSX.Element {
             role="toolbar"
             aria-label="Main toolbar"
             className="
+                no-drag
+                relative
                 flex h-[72px] shrink-0
                 items-center border-b
                 bg-background px-2
@@ -51,6 +57,7 @@ export default function Toolbar(): React.JSX.Element {
 
             <div
                 className="
+                    no-drag
                     flex min-w-0 flex-1
                     items-center gap-1
                     overflow-x-auto overflow-y-hidden
@@ -77,7 +84,7 @@ export default function Toolbar(): React.JSX.Element {
                             "
                         >
 
-                            {group.items.map((item) => (
+                            {group.items.map(item => (
 
                                 <ToolbarButton
                                     key={item.command}
@@ -99,6 +106,7 @@ export default function Toolbar(): React.JSX.Element {
 
             <div
                 className="
+                    no-drag
                     ml-2 flex shrink-0
                     items-center gap-1
                 "
@@ -108,6 +116,8 @@ export default function Toolbar(): React.JSX.Element {
                     orientation="vertical"
                     className="mr-2 h-8"
                 />
+
+                {/* Toggle sidebar */}
 
                 <IconButton
                     icon={PanelLeft}
@@ -119,6 +129,8 @@ export default function Toolbar(): React.JSX.Element {
                         )
                     }}
                 />
+
+                {/* Preferences */}
 
                 <IconButton
                     icon={Settings}
@@ -132,6 +144,8 @@ export default function Toolbar(): React.JSX.Element {
                         )
                     }}
                 />
+
+                {/* About application */}
 
                 <IconButton
                     icon={Info}

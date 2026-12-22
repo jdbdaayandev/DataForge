@@ -5,48 +5,21 @@ import {
     Check
 } from 'lucide-react'
 
-import type { LucideIcon } from 'lucide-react'
+import { useThemeStore } from '@/stores/theme.store'
 
 import {
-    useThemeStore
-} from '@/stores/theme.store'
-
-import type {
-    Theme
-} from '@/stores/theme.store'
+    THEME_PRESETS,
+    getThemePreset
+} from '@/themes/theme.registry'
 
 import {
     usePreferencesStore
 } from '../stores/preferences.store'
 
 import PreferenceRow from '../components/PreferenceRow'
+import ThemePreview from '../components/ThemePreview'
 
 import { cn } from '@/lib/utils'
-
-const themes: {
-    value: Theme
-    label: string
-    icon: LucideIcon
-}[] = [
-
-    {
-        value: 'light',
-        label: 'Light',
-        icon: Sun
-    },
-
-    {
-        value: 'dark',
-        label: 'Dark',
-        icon: Moon
-    },
-
-    {
-        value: 'system',
-        label: 'System',
-        icon: Monitor
-    }
-]
 
 export default function AppearanceSettings():
     React.JSX.Element {
@@ -68,160 +41,181 @@ export default function AppearanceSettings():
     )
 
     return (
+        <div className="space-y-6">
 
-        <div>
+            {/* Color theme */}
 
-            <h3 className="mb-2 text-xs font-semibold">
+            <section>
 
-                Color theme
+                <h3 className="mb-2 text-xs font-semibold">
+                    Color theme
+                </h3>
 
-            </h3>
+                <p className="mb-4 text-[11px] text-muted">
+                    Personalize your DataForge Studio workspace.
+                    Changes are applied automatically.
+                </p>
 
-            <p className="mb-4 text-[11px] text-muted">
+                {/* System theme */}
 
-                Choose your preferred application appearance.
+                <button
+                    type="button"
+                    aria-pressed={theme === 'system'}
+                    onClick={() => setTheme('system')}
+                    className={cn(
+                        'mb-4 flex w-full items-center gap-3',
+                        'rounded-lg border p-3 text-left',
+                        'transition-colors',
 
-            </p>
+                        theme === 'system'
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border hover:bg-secondary'
+                    )}
+                >
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary">
+                        <Monitor size={20} />
+                    </div>
 
-            <div className="grid grid-cols-3 gap-3">
+                    <div className="min-w-0 flex-1">
 
-                {themes.map(item => {
+                        <div className="text-xs font-medium">
+                            Follow system theme
+                        </div>
 
-                    const Icon = item.icon
+                        <p className="mt-1 text-[11px] text-muted">
+                            Automatically match your operating system.
+                        </p>
 
-                    const dark = item.value === 'dark'
+                    </div>
 
-                    const selected = theme === item.value
+                    {theme === 'system' && (
+                        <Check
+                            size={16}
+                            className="shrink-0 text-primary"
+                        />
+                    )}
 
-                    return (
+                </button>
 
-                        <button
-                            key={item.value}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={() => setTheme(item.value)}
-                            className={cn(
+                {/* Theme gallery */}
 
-                                'relative rounded-lg border',
-                                'p-2 text-left transition-colors',
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
 
-                                selected
+                    {THEME_PRESETS.map(preset => {
 
-                                    ? 'border-primary bg-primary/5'
+                        const selected = theme === preset.id
 
-                                    : 'border-border hover:bg-secondary'
-                            )}
-                        >
+                        const Icon = preset.dark
+                            ? Moon
+                            : Sun
 
-                            <div
+                        return (
+                            <button
+                                key={preset.id}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => setTheme(preset.id)}
                                 className={cn(
+                                    'relative min-w-0 rounded-lg border',
+                                    'p-2 text-left transition-colors',
 
-                                    'mb-3 flex h-20 flex-col',
-                                    'overflow-hidden rounded-md border',
-
-                                    dark
-
-                                        ? 'border-slate-700 bg-slate-900'
-
-                                        : 'border-slate-200 bg-white'
+                                    selected
+                                        ? 'border-primary bg-primary/5'
+                                        : 'border-border hover:bg-secondary'
                                 )}
                             >
 
-                                <div
-                                    className={cn(
+                                <ThemePreview preset={preset} />
 
-                                        'h-3 shrink-0',
+                                <div className="mt-3 flex items-center gap-2">
 
-                                        dark
-
-                                            ? 'bg-slate-700'
-
-                                            : 'bg-slate-200'
-                                    )}
-                                />
-
-                                <div className="flex flex-1">
-
-                                    <div
-                                        className={cn(
-
-                                            'w-1/4',
-
-                                            dark
-
-                                                ? 'bg-slate-800'
-
-                                                : 'bg-slate-100'
-                                        )}
+                                    <Icon
+                                        size={13}
+                                        className="shrink-0 text-muted"
                                     />
 
-                                    <div className="flex-1 space-y-2 p-2">
+                                    <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                                        {preset.name}
+                                    </span>
 
-                                        {[0, 1, 2].map(line => (
-
-                                            <div
-                                                key={line}
-                                                className={cn(
-
-                                                    'h-1.5 rounded',
-
-                                                    dark
-
-                                                        ? 'bg-slate-700'
-
-                                                        : 'bg-slate-200'
-                                                )}
-                                            />
-
-                                        ))}
-
-                                    </div>
+                                    {selected && (
+                                        <Check
+                                            size={14}
+                                            className="shrink-0 text-primary"
+                                        />
+                                    )}
 
                                 </div>
 
-                            </div>
+                                <p className="mt-1 truncate text-[10px] text-muted">
+                                    {preset.description}
+                                </p>
 
-                            <div className="flex items-center gap-2">
+                                {/* Palette colors */}
 
-                                <Icon size={14} />
+                                <div
+                                    aria-hidden="true"
+                                    className="mt-3 flex items-center gap-1.5"
+                                >
+                                    {[
+                                        preset.colors.background,
+                                        preset.colors.sidebar,
+                                        preset.colors.foreground,
+                                        preset.colors.primary
+                                    ].map((color, index) => (
+                                        <span
+                                            key={index}
+                                            className="size-3 rounded-full border border-border"
+                                            style={{
+                                                backgroundColor: color
+                                            }}
+                                        />
+                                    ))}
+                                </div>
 
-                                <span className="flex-1 text-xs">
+                            </button>
+                        )
+                    })}
 
-                                    {item.label}
+                </div>
 
-                                </span>
+                {/* Current selection */}
 
-                                {selected && (
+                <div className="mt-4 flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2">
 
-                                    <Check
-                                        size={14}
-                                        className="text-primary"
-                                    />
+                    <span className="size-2 rounded-full bg-success" />
 
-                                )}
+                    <span className="text-[11px] text-muted">
+                        Active theme:
+                    </span>
 
-                            </div>
+                    <span className="text-xs font-medium">
+                        {theme === 'system'
+                            ? 'System'
+                            : getThemePreset(theme).name}
+                    </span>
 
-                        </button>
-                    )
-                })}
+                </div>
 
-            </div>
+            </section>
 
-            <div className="mt-5">
+            {/* Interface preferences */}
+
+            <section className="border-t border-border pt-5">
+
+                <h3 className="mb-3 text-xs font-semibold">
+                    Interface
+                </h3>
 
                 <PreferenceRow
                     title="Interface font size"
                     description="Adjust the application's base text scale."
                 >
-
                     <select
                         aria-label="Interface font size"
                         value={fontSize}
                         onChange={event => {
-
                             updatePreference('appearance', {
-
                                 fontSize: Number(event.target.value)
                             })
                         }}
@@ -230,22 +224,15 @@ export default function AppearanceSettings():
                             bg-background px-3 text-xs
                         "
                     >
-
                         {[12, 13, 14, 15, 16].map(size => (
-
                             <option key={size} value={size}>
-
                                 {size}px
-
                             </option>
-
                         ))}
-
                     </select>
-
                 </PreferenceRow>
 
-            </div>
+            </section>
 
         </div>
     )

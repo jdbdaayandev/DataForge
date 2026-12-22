@@ -51,11 +51,13 @@ export default function ToolbarButton({
                 void executeCommand(commandId)
             }}
             className={cn(
+                'no-drag',
                 'group relative',
                 'flex h-14 min-w-16 shrink-0',
                 'flex-col items-center justify-center',
                 'gap-1.5 rounded-md px-3',
                 'select-none transition-colors',
+                'enabled:cursor-pointer',
 
                 'enabled:hover:bg-secondary',
                 'enabled:active:bg-selection',

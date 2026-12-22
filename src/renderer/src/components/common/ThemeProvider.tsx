@@ -1,9 +1,24 @@
 import {
-    useEffect,
+    useLayoutEffect,
     type ReactNode
 } from 'react'
 
-import { useThemeStore } from '@/stores/theme.store'
+import {
+    useThemeStore,
+    type ResolvedTheme
+} from '@/stores/theme.store'
+
+const DARK_THEMES = new Set<ResolvedTheme>([
+    'dark',
+    'graphite',
+    'amoled',
+    'nord',
+    'forest',
+    'dracula',
+    'ocean',
+    'solarized',
+    'dark-sepia'
+])
 
 interface ThemeProviderProps {
     children: ReactNode
@@ -17,7 +32,8 @@ export default function ThemeProvider({
         (state) => state.theme
     )
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+
         const root = document.documentElement
 
         const media = window.matchMedia(
@@ -25,23 +41,43 @@ export default function ThemeProvider({
         )
 
         function applyTheme(): void {
-            const isDark =
-                theme === 'dark' ||
-                (theme === 'system' && media.matches)
 
-            root.classList.toggle('dark', isDark)
+            const resolvedTheme: ResolvedTheme =
+                theme === 'system'
+                    ? media.matches
+                        ? 'dark'
+                        : 'light'
+                    : theme
+
+            const isDark =
+                DARK_THEMES.has(resolvedTheme)
+
+            root.dataset.theme = resolvedTheme
+
+            root.classList.toggle(
+                'dark',
+                isDark
+            )
+
+            root.style.colorScheme =
+                isDark ? 'dark' : 'light'
         }
 
         applyTheme()
 
-        media.addEventListener('change', applyTheme)
+        media.addEventListener(
+            'change',
+            applyTheme
+        )
 
         return () => {
+
             media.removeEventListener(
                 'change',
                 applyTheme
             )
         }
+
     }, [theme])
 
     return <>{children}</>

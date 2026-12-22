@@ -36,6 +36,7 @@
     "monaco-editor": "^0.58.0",
     "mysql2": "^3.27.0",
     "react-resizable-panels": "^4.27.6",
+    "sql-formatter": "^15.10.1",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
     "zustand": "^5.1.0"

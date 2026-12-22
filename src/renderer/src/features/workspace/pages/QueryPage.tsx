@@ -1,8 +1,10 @@
+import { formatSql } from '@/features/sql-editor/utils/sql-format.utils'
 import { useQueryExecution } from '@/features/sql-editor/hooks/useQueryExecution'
-import { currentStatement } from '@/features/sql-editor/utils/sql-statement.utils'
+import { currentStatement, parseSqlScript } from '@/features/sql-editor/utils/sql-statement.utils'
 import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
 import { useEffect, useRef, useState } from 'react'
 import type { editor } from 'monaco-editor'
+import { monaco } from '@/features/sql-editor/config/monaco.config'
 import type { QueryTab } from '../types/tab.types'
 import { useTabsStore } from '../stores/tabs.store'
 import { usePreferencesStore } from '@/features/preferences/stores/preferences.store'
@@ -12,14 +14,11 @@ import SqlEditorStatusBar from '@/features/sql-editor/components/SqlEditorStatus
 import SqlResultsPanel from '@/features/sql-editor/components/SqlResultsPanel'
 import { useSqlAutocomplete } from '@/features/sql-editor/hooks/useSqlAutocomplete'
 import { useQueryContext } from '@/features/sql-editor/hooks/useQueryContext'
-import type { SqlEditorPosition, SqlEditorTheme } from '@/features/sql-editor/types/sql-editor.types'
-
-function getTheme(): SqlEditorTheme {
-    const root = document.documentElement
-    return root.classList.contains('dark') || root.dataset.theme === 'dark' ? 'dark' : 'light'
-}
+import type { SqlEditorPosition } from '@/features/sql-editor/types/sql-editor.types'
 
 export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element {
+    const formatRef = useRef<() => void>(() => {})
+    const runAllRef = useRef<() => void>(() => {})
     const instance = useRef<editor.IStandaloneCodeEditor | null>(null)
     const body = useRef<HTMLDivElement>(null)
     const drag = useRef<{ y: number; percent: number } | null>(null)
@@ -28,7 +27,6 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     const preferences = usePreferencesStore(s => s.preferences.editor)
     const context = useQueryContext(tab, active)
     const [ready, setReady] = useState(false)
-    const [theme, setTheme] = useState(getTheme)
     const [wrap, setWrap] = useState<boolean | null>(null)
     const [position, setPosition] = useState<SqlEditorPosition>({ lineNumber: 1, column: 1 })
     const [percent, setPercent] = useState(35)
@@ -41,11 +39,6 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
     const clamp = (value: number) => Math.min(75, Math.max(15, value))
 
     useEffect(() => {
-        const observer = new MutationObserver(() => setTheme(getTheme()))
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] })
-        return () => observer.disconnect()
-    }, [])
-    useEffect(() => {
         if (!active || !ready) return
         const frame = requestAnimationFrame(() => instance.current?.layout())
         return () => cancelAnimationFrame(frame)
@@ -55,34 +48,97 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         const current = useTabsStore.getState().tabs.find(t => t.id === tab.id)
         if (current?.type === 'query' && current.sql !== sql) updateQuery(tab.id, sql)
     }
-    function run() {
+    function executeSql(batch: boolean) {
         if (!canRun || execution.running || useTabsStore.getState().activeTabId !== tab.id) return
-        const model = instance.current?.getModel()
-        const selection = instance.current?.getSelection()
+        const editorInstance = instance.current
+        const model = editorInstance?.getModel()
+        const selection = editorInstance?.getSelection()
         const live = useTabsStore.getState().tabs.find(t => t.id === tab.id)
         if (!model || !selection || live?.type !== 'query' || live.connectionId !== tab.connectionId || live.databaseName !== tab.databaseName || !live.connectionId || !live.databaseName) return
         const sessions = useConnectionSessionStore.getState()
         const session = sessions.sessions[live.connectionId]
         if (session?.status !== 'connected' || !session.connectedAt || sessions.pendingIds.includes(live.connectionId)) return
+        if ((editorInstance?.getSelections()?.length ?? 0) > 1) {
+            window.alert('Use a single contiguous selection before executing SQL.')
+            return
+        }
+        const version = model.getVersionId()
         let sql: string
+        let count: number
         try {
-            sql = selection.isEmpty() ? currentStatement(model.getValue(), model.getOffsetAt(selection.getPosition())) : model.getValueInRange(selection).trim()
-        } catch (error) { window.alert(error instanceof Error ? error.message : 'Select SQL to execute.'); return }
-        if (!sql) return
-        if (!window.confirm(`Execute SQL on ${session.name} / ${live.databaseName}?\n\n${sql.slice(0, 2000)}${sql.length > 2000 ? '\n… (preview truncated)' : ''}\n\nSQL may modify data permanently.`)) return
-        setCollapsed(false); setMaximized(false)
-        void execution.run({ connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql })
+            sql = !selection.isEmpty()
+                ? model.getValueInRange(selection).trim()
+                : batch ? model.getValue() : currentStatement(model.getValue(), model.getOffsetAt(selection.getPosition()))
+            count = parseSqlScript(sql).length
+            if (!count) return
+            if (!batch && count !== 1) {
+                window.alert('Run executes one statement. Use Run All for multiple statements.')
+                return
+            }
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Unable to parse SQL.')
+            return
+        }
+        const preview = sql.slice(0, 2000) + (sql.length > 2000 ? '\n… (preview truncated)' : '')
+        const warning = batch
+            ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
+            : 'SQL may modify data permanently.'
+        if (!window.confirm(`Execute ${count} SQL statement(s) on ${session.name} / ${live.databaseName}?\n\n${preview}\n\n${warning}`)) return
+        const latest = useTabsStore.getState()
+        const latestTab = latest.tabs.find(t => t.id === tab.id)
+        const latestSessions = useConnectionSessionStore.getState()
+        const latestSession = latestSessions.sessions[live.connectionId]
+        if (latest.activeTabId !== tab.id || latestTab?.type !== 'query' || latestTab.connectionId !== live.connectionId || latestTab.databaseName !== live.databaseName || latestSession?.status !== 'connected' || latestSession.connectedAt !== session.connectedAt || latestSessions.pendingIds.includes(live.connectionId) || editorInstance?.getModel() !== model || model.getVersionId() !== version) {
+            window.alert('Query context changed. Review the SQL and try again.')
+            return
+        }
+        setCollapsed(false)
+        setMaximized(false)
+        const input = { connectionId: live.connectionId, expectedConnectedAt: session.connectedAt, databaseName: live.databaseName, sql }
+        if (batch) void execution.runBatch(input)
+        else void execution.run(input)
+    }
+    function run() { executeSql(false) }
+    function runAll() { executeSql(true) }
+    function formatQuery() {
+        const editorInstance = instance.current
+        const model = editorInstance?.getModel()
+        const selection = editorInstance?.getSelection()
+        if (!active || !ready || execution.running || !editorInstance || !model || !selection || editorInstance.getOption(monaco.editor.EditorOption.readOnly)) return
+        if ((editorInstance.getSelections()?.length ?? 0) > 1) {
+            window.alert('Use a single selection to format SQL.')
+            return
+        }
+        const range = selection.isEmpty() ? model.getFullModelRange() : selection
+        const original = model.getValueInRange(range)
+        try {
+            const formatted = formatSql(original, preferences.tabSize)
+            if (formatted === original) return
+            editorInstance.pushUndoStop()
+            editorInstance.executeEdits('dataforge.format', [{ range, text: formatted, forceMoveMarkers: true }])
+            editorInstance.pushUndoStop()
+            editorInstance.focus()
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Unable to format SQL.')
+        }
+    }
+    useEffect(() => { runAllRef.current = runAll; formatRef.current = formatQuery })
+    function mountEditor(value: editor.IStandaloneCodeEditor) {
+        instance.current = value
+        value.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => runAllRef.current())
+        value.addCommand(monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF, () => formatRef.current())
+        setReady(true)
     }
     function command(name: string) {
         instance.current?.trigger('toolbar', name, null)
         instance.current?.focus()
     }
     return <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <SqlEditorToolbar running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
+        <SqlEditorToolbar running={execution.running} cancelling={execution.cancelling} canRun={canRun} onRun={run} onRunAll={runAll} onStop={() => void execution.cancel()} context={context} connectionId={tab.connectionId} databaseName={tab.databaseName} editorReady={ready} wordWrap={wordWrap} maximized={maximized} onFormat={formatQuery} onUndo={() => command('undo')} onRedo={() => command('redo')} onToggleWordWrap={() => setWrap(!wordWrap)} onToggleMaximize={() => setMaximized(v => !v)}/>
         <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 overflow-hidden">
-                    <SqlEditor onExecute={run} readOnly={execution.running} value={tab.sql} onChange={edit} onMount={value => { instance.current = value; setReady(true) }} onPositionChange={setPosition} theme={theme} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
+                    <SqlEditor onExecute={run} readOnly={execution.running} value={tab.sql} onChange={edit} onMount={mountEditor} onPositionChange={setPosition} fontSize={preferences.fontSize} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
                 </div>
                 <SqlEditorStatusBar position={position} lineCount={tab.sql.split(/\r\n|\r|\n/).length} characterCount={tab.sql.length} tabSize={preferences.tabSize} wordWrap={wordWrap}/>
             </div>

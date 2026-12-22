@@ -45,6 +45,7 @@ export interface DatabaseAPI {
     query: {
         execute(connectionId: string, sql: string, options?: QueryOptions): Promise<IPCResult<QueryResult>>
         run(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
+        preview(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
         explain(request: QueryExecutionRequest): Promise<IPCResult<QueryExecutionOutcome>>
         runBatch(request: QueryExecutionRequest): Promise<IPCResult<QueryBatchResult>>
         cancel(requestId: string): Promise<IPCResult<QueryCancellationResult>>

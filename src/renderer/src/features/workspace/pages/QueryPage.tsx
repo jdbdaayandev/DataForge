@@ -105,7 +105,7 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         const transactionBefore = useManualTransactionStore.getState().transactions[tab.id]?.transactionId
         const accepted = await new Promise<boolean>(resolve => {
             decision.current = resolve
-            setReview({ sql, target: `${session.name} / ${live.databaseName}`, count, warning, risk, explain })
+            setReview({ sql, target: `${session.name} / ${live.databaseName}`, count, warning, risk, explain, previewRequest: !batch && !explain && !transactionBefore ? { tabId: tab.id, connectionId: live.connectionId!, expectedConnectedAt: session.connectedAt!, databaseName: live.databaseName!, sql } : undefined })
         })
         if (!accepted) return
         const txState = useManualTransactionStore.getState()

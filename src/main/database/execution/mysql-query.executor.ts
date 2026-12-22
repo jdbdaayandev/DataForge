@@ -8,7 +8,8 @@ import type { ActiveExecution } from './query-execution.registry'
 export async function executeMySQLQuery(
     config: ConnectionConfig,
     entry: ActiveExecution,
-    assertSession: () => void
+    assertSession: () => void,
+    previewTable?: string
 ): Promise<QueryExecutionOutcome> {
     const started = Date.now()
     const cancelled = (): QueryExecutionOutcome => ({ status: 'cancelled-before-dispatch', message: 'SQL was not sent to the server.' })
@@ -30,6 +31,14 @@ export async function executeMySQLQuery(
         assertSession()
         const timeout = config.queryTimeout * 1000
         timer = setTimeout(() => connection.destroy(), timeout)
+        if (previewTable !== undefined) {
+            await connection.query('START TRANSACTION READ ONLY')
+            const [rawMetadata] = await connection.query({ sql: 'SELECT TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', values: [entry.request.databaseName, previewTable], rowsAsArray: true, timeout })
+            const metadata: unknown = rawMetadata
+            if (!Array.isArray(metadata) || metadata.length !== 1 || !Array.isArray(metadata[0]) || metadata[0][0] !== 'BASE TABLE') throw new Error('Preview requires an existing base table.')
+            if (entry.cancelled) return cancelled()
+            assertSession()
+        }
         entry.dispatched = true
         const [raw, fields] = await connection.query({ sql: entry.request.sql, rowsAsArray: true, timeout })
         if (entry.cancelled) return { status: 'outcome-unknown', message: 'Cancellation raced with execution. Verify the server outcome.' }

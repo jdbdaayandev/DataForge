@@ -1,3 +1,4 @@
+import { buildQueryChangePreview } from '@shared/utils/query-change-preview.utils'
 import { enforceQueryGuardian } from './query-guardian.guard'
 import { buildExplainSql } from './explain-sql.validator'
 import type { ManualTransactionManager } from './manual-transaction.manager'
@@ -37,6 +38,25 @@ export class QueryExecutionManager {
         } finally {
             this.registry.release(entry)
         }
+    }
+
+    async preview(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {
+        if (this.closed) throw new Error('Execution manager is shutting down.')
+        const request = validateQueryExecution(input)
+        if (!request.tabId || !request.databaseName) throw new Error('A query tab and database are required.')
+        if (request.transactionId || this.manual?.route(ownerId, request)) throw new Error('Preview unavailable inside manual transactions.')
+        const plan = buildQueryChangePreview(request.sql)
+        if (plan.table.includes('.')) throw new Error('Select the target database and use an unqualified table name for preview.')
+        const config = this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+        if (config.engine !== 'mysql' && config.engine !== 'mariadb') throw new Error('Unsupported database engine.')
+        const entry = this.registry.register({ ...request, sql: plan.sampleSql }, ownerId)
+        try {
+            return await executeMySQLQuery(config, entry, () => {
+                if (this.closed) throw new Error('Execution manager is shutting down.')
+                this.resolveConfig(request.connectionId, request.expectedConnectedAt)
+                if (this.manual?.route(ownerId, request)) throw new Error('Transaction context changed.')
+            }, plan.table.replace(/`/g, ''))
+        } finally { this.registry.release(entry) }
     }
 
     async explain(ownerId: number, input: unknown): Promise<QueryExecutionOutcome> {

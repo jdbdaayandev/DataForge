@@ -1,3 +1,5 @@
+import ChangePreviewPanel from './ChangePreviewPanel'
+import type { QueryExecutionRequest } from '@shared/types/query-execution.types'
 import { useEffect, useRef, useState } from 'react'
 import { ShieldAlert } from 'lucide-react'
 import type { SqlRiskReport } from '@shared/utils/sql-risk.utils'
@@ -9,17 +11,19 @@ export interface GuardianReview {
     warning: string
     risk: SqlRiskReport | null
     explain: boolean
+    previewRequest?: Omit<QueryExecutionRequest, 'requestId'>
 }
 
 export default function GuardianDialog({ review, onDecision }: { review: GuardianReview; onDecision: (accepted: boolean) => void }): React.JSX.Element {
     const dialog = useRef<HTMLDialogElement>(null)
     const cancel = useRef<HTMLButtonElement>(null)
+    const [previewBusy, setPreviewBusy] = useState(false)
     const [ack, setAck] = useState(false)
     const [phrase, setPhrase] = useState('')
     const critical = review.risk?.level === 'critical'
     const blocked = review.risk?.level === 'unknown'
     const required = review.risk?.requiresReview === true
-    const allowed = !blocked && (!required || ack) && (!critical || phrase === 'EXECUTE')
+    const allowed = !previewBusy && !blocked && (!required || ack) && (!critical || phrase === 'EXECUTE')
     useEffect(() => {
         const node = dialog.current
         if (!node) return
@@ -33,6 +37,7 @@ export default function GuardianDialog({ review, onDecision }: { review: Guardia
             {review.risk && <div className="rounded border border-border p-3"><strong className={critical || blocked ? 'text-danger' : 'text-warning'}>{review.risk.level.toUpperCase()} RISK</strong><ul className="mt-2 max-h-40 list-disc overflow-auto pl-5 text-sm">{review.risk.findings.map((finding, i) => <li key={i}>{finding.statement > 0 ? `Statement ${finding.statement}: ` : ''}{finding.message}</li>)}</ul></div>}
             <p className="text-sm">{review.warning}</p>
             <pre tabIndex={0} className="max-h-52 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-background p-3 font-mono text-xs">{review.sql}</pre>
+            {review.previewRequest && !blocked && <ChangePreviewPanel request={review.previewRequest} onBusy={setPreviewBusy}/>}
             {blocked ? <p className="text-sm text-danger">Unsupported or ambiguous SQL cannot be executed through this workflow.</p> : required && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)}/>I reviewed the SQL, target database and potential consequences.</label>}
             {critical && <label className="flex flex-col gap-1 text-sm">Type EXECUTE to confirm this critical operation.<input autoComplete="off" spellCheck={false} value={phrase} onChange={e => setPhrase(e.target.value)} className="rounded border border-border bg-background p-2"/></label>}
             <footer className="flex justify-end gap-2"><button ref={cancel} type="button" onClick={() => onDecision(false)} className="rounded border border-border px-4 py-2">Cancel</button><button type="button" disabled={!allowed} onClick={() => { if (allowed) onDecision(true) }} className={`rounded px-4 py-2 text-white disabled:opacity-40 ${critical ? 'bg-danger' : 'bg-primary'}`}>{review.explain ? 'Explain' : 'Execute'}</button></footer>

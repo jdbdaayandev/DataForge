@@ -256,6 +256,7 @@ export function registerDatabaseIPC(): void {
         return manager.finish(owner, tabId, transactionId, action)
     })
     handleExecution<QueryExecutionOutcome>(EXECUTION.RUN, (manager, owner, input) => manager.run(owner, input))
+    handleExecution<QueryExecutionOutcome>(EXECUTION.PREVIEW, (manager, owner, input) => manager.preview(owner, input))
     handleExecution<QueryExecutionOutcome>(EXECUTION.EXPLAIN, (manager, owner, input) => manager.explain(owner, input))
     handleExecution<QueryBatchResult>(EXECUTION.RUN_BATCH, (manager, owner, input) => manager.runBatch(owner, input))
     handleExecution<QueryCancellationResult>(EXECUTION.CANCEL, (manager, owner, input) => manager.cancel(owner, typeof input === 'string' ? input : ''))

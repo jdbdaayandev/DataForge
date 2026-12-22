@@ -1,5 +1,7 @@
 import type { QueryBatchResult } from '@shared/types/query-batch.types'
 import { useRef, useState } from 'react'
+import { recordQueryHistory } from '@/features/query-history/services/query-history.service'
+import { useQueryHistoryStore } from '@/features/query-history/stores/query-history.store'
 import type { QueryExecutionOutcome, QueryExecutionRequest } from '@shared/types/query-execution.types'
 import { useWorkspaceLockStore } from '@/features/workspace/stores/workspace-lock.store'
 
@@ -20,21 +22,33 @@ export function useQueryExecution(tabId: string) {
         pending.current = requestId
         setRunning(true); setOutcome(null); setBatch(null); setMessage('Executing SQL…'); setElapsed(0)
         const start = performance.now()
+        const executedAt = Date.now()
+        const historyEnabled = useQueryHistoryStore.getState().settings.enabled
+        let historyOutcome: QueryExecutionOutcome | null = null
+        let historyBatch: QueryBatchResult | null = null
         try {
             if (isBatch) {
                 const response = await window.dataforge.database.query.runBatch({ ...input, requestId })
-                if (response.success) setBatch(response.data)
-                else setOutcome({ status: 'outcome-unknown', message: response.error.message })
+                if (response.success) {
+                    historyBatch = response.data
+                    setBatch(historyBatch)
+                } else {
+                    historyOutcome = { status: 'outcome-unknown', message: response.error.message }
+                    setOutcome(historyOutcome)
+                }
             } else {
                 const response = await window.dataforge.database.query.run({ ...input, requestId })
-                setOutcome(response.success ? response.data : { status: 'outcome-unknown', message: response.error.message })
+                historyOutcome = response.success ? response.data : { status: 'outcome-unknown', message: response.error.message }
+                setOutcome(historyOutcome)
             }
         } catch (error) {
-            setOutcome({ status: 'outcome-unknown', message: error instanceof Error ? error.message : 'Execution response lost.' })
+            historyOutcome = { status: 'outcome-unknown', message: error instanceof Error ? error.message : 'Execution response lost.' }
+            setOutcome(historyOutcome)
         } finally {
             pending.current = null
             setElapsed(Math.round(performance.now() - start)); setRunning(false); setCancelling(false); setMessage('')
             useWorkspaceLockStore.getState().release(tabId, token)
+            if (historyEnabled) recordQueryHistory({ ...input, requestId }, isBatch ? 'batch' : 'single', executedAt, Math.round(performance.now() - start), historyOutcome, historyBatch)
         }
     }
     async function cancel() {

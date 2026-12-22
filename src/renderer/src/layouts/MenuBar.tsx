@@ -32,11 +32,11 @@ export default function MenuBar(): React.JSX.Element {
     const menuRef = useRef<HTMLElement>(null)
 
     const theme = useThemeStore(
-        (state) => state.theme
+        state => state.theme
     )
 
     const sidebarVisible = useWorkspaceStore(
-        (state) => state.sidebarVisible
+        state => state.sidebarVisible
     )
 
     useEffect(() => {
@@ -116,6 +116,7 @@ export default function MenuBar(): React.JSX.Element {
             ref={menuRef}
             aria-label="Application menu"
             className="
+                no-drag
                 relative z-40
                 flex h-8 shrink-0
                 select-none items-center
@@ -123,7 +124,7 @@ export default function MenuBar(): React.JSX.Element {
             "
         >
 
-            {applicationMenus.map((menu) => {
+            {applicationMenus.map(menu => {
 
                 const isOpen =
                     activeMenu === menu.label
@@ -131,13 +132,17 @@ export default function MenuBar(): React.JSX.Element {
                 return (
                     <div
                         key={menu.label}
-                        className="relative"
+                        className="no-drag relative"
                     >
+
+                        {/* Top-level menu button */}
 
                         <button
                             type="button"
+                            aria-haspopup="true"
                             aria-expanded={isOpen}
                             onClick={() => {
+
                                 setActiveMenu(
                                     isOpen
                                         ? null
@@ -151,7 +156,9 @@ export default function MenuBar(): React.JSX.Element {
                                 }
                             }}
                             className={cn(
+                                'no-drag',
                                 'h-7 rounded px-3 text-xs',
+                                'cursor-pointer',
                                 'hover:bg-secondary',
 
                                 isOpen &&
@@ -161,10 +168,13 @@ export default function MenuBar(): React.JSX.Element {
                             {menu.label}
                         </button>
 
+                        {/* Dropdown menu */}
+
                         {isOpen && (
 
                             <div
                                 className="
+                                    no-drag
                                     absolute left-0 top-full
                                     z-50 mt-1 min-w-64
                                     rounded-md border
@@ -205,15 +215,25 @@ export default function MenuBar(): React.JSX.Element {
                                                 handleCommand(command.id)
                                             }}
                                             className={cn(
+                                                'no-drag',
                                                 'flex w-full items-center gap-2',
                                                 'rounded px-2 py-1.5',
                                                 'text-left text-xs',
+                                                'enabled:cursor-pointer',
                                                 'enabled:hover:bg-secondary',
+                                                'disabled:cursor-not-allowed',
                                                 'disabled:opacity-40'
                                             )}
                                         >
 
-                                            <span className="flex size-4 shrink-0 items-center justify-center">
+                                            {/* Command icon */}
+
+                                            <span
+                                                className="
+                                                    flex size-4 shrink-0
+                                                    items-center justify-center
+                                                "
+                                            >
 
                                                 {Icon && (
                                                     <Icon
@@ -224,9 +244,13 @@ export default function MenuBar(): React.JSX.Element {
 
                                             </span>
 
+                                            {/* Command label */}
+
                                             <span className="flex-1 whitespace-nowrap">
                                                 {command.label}
                                             </span>
+
+                                            {/* Checked state */}
 
                                             {checked && (
                                                 <Check
@@ -235,8 +259,15 @@ export default function MenuBar(): React.JSX.Element {
                                                 />
                                             )}
 
+                                            {/* Keyboard shortcut */}
+
                                             {command.shortcut && (
-                                                <span className="ml-4 whitespace-nowrap text-[10px] text-muted">
+                                                <span
+                                                    className="
+                                                        ml-4 whitespace-nowrap
+                                                        text-[10px] text-muted
+                                                    "
+                                                >
                                                     {command.shortcut}
                                                 </span>
                                             )}

@@ -61,3 +61,11 @@ export interface SqlExportRequest {
 }
 
 export type SqlExportResult = CsvExportResult
+
+export interface XlsxExportRequest {
+    target: TransferTarget
+    fileToken: string
+    includeHeader: boolean
+}
+
+export type XlsxExportResult = CsvExportResult

@@ -40,10 +40,8 @@ import {
 // Mutation write protection
 // =========================================
 
-// Keep disabled until backend safety,
-// recovery and replay tests are complete.
-
-const MUTATION_WRITES_ENABLED: boolean = false
+// Explicit opt-in for a disposable test database only.
+const MUTATION_TEST_DATABASE = process.env.VITE_DATAFORGE_MUTATION_TEST_DATABASE?.trim()
 
 // =========================================
 // Create verification failure
@@ -153,7 +151,8 @@ export async function handleMutationSave(
 
         if (
 
-            !MUTATION_WRITES_ENABLED &&
+            (!MUTATION_TEST_DATABASE ||
+                validated.request.table.databaseName !== MUTATION_TEST_DATABASE) &&
 
             !mutationRegistry.has(
                 validated.requestId
@@ -170,7 +169,7 @@ export async function handleMutationSave(
                     code: 'PERMISSION_DENIED',
 
                     message:
-                        'Data Grid database writes are currently disabled.',
+                        'Data Grid writes are restricted to the explicitly configured test database.',
 
                     requiresVerification: false
                 }

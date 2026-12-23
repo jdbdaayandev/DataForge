@@ -112,8 +112,8 @@ interface InspectedColumn {
     hasDefault: boolean
 }
 
-// Keep writes disabled until backend safety verification is complete.
-const MUTATION_WRITES_ENABLED: boolean = false
+// Match the main-process opt-in; the backend independently enforces it.
+const MUTATION_TEST_DATABASE = import.meta.env.VITE_DATAFORGE_MUTATION_TEST_DATABASE?.trim()
 const EMPTY_METADATA: ColumnInfo[] = []
 
 export default function TableDataPanel({
@@ -185,6 +185,9 @@ export default function TableDataPanel({
 
     const databaseName =
         node.databaseName
+
+    const mutationWritesEnabled = Boolean(MUTATION_TEST_DATABASE &&
+        tableReference?.databaseName === MUTATION_TEST_DATABASE)
 
     const tableName =
         node.tableName ?? node.name
@@ -509,7 +512,7 @@ export default function TableDataPanel({
         !mutations.insertDialogOpen
 
     const canSave = Boolean(
-        MUTATION_WRITES_ENABLED && generationReady && connectionId && tableReference && result &&
+        mutationWritesEnabled && generationReady && connectionId && tableReference && result &&
         loadedConnectedAt !== null && isSnapshotCurrent && metadataReady &&
         hasChanges && !isEditing && !staleDraft && !mutationLocked
     )
@@ -842,8 +845,8 @@ export default function TableDataPanel({
                 isSaving={save.isSaving || connectionSaving || workspaceLock?.reason === 'saving'}
                 canSave={canSave}
                 requiresVerification={requiresVerification}
-                saveBlockedReason={verificationMessage ?? (!MUTATION_WRITES_ENABLED && hasChanges
-                    ? 'Saving is disabled pending transaction safety verification.' : null)}
+                saveBlockedReason={verificationMessage ?? (!mutationWritesEnabled && hasChanges
+                    ? 'Saving is restricted to the configured test database.' : null)}
                 onSave={handleSave}
                 onRefresh={handleRefresh}
                 onDiscard={handleDiscard}
@@ -1182,7 +1185,7 @@ export default function TableDataPanel({
                     error={save.error}
                     requiresVerification={requiresVerification}
                     onConfirm={() => {
-                        if (MUTATION_WRITES_ENABLED && !requiresVerification && generation &&
+                        if (mutationWritesEnabled && !requiresVerification && generation &&
                             useDraftGenerationStore.getState().canSave(tabId, generation.id)) {
                             void save.confirmSave()
                         }

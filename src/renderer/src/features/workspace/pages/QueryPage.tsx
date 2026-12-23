@@ -120,7 +120,9 @@ export default function QueryPage({ tab }: { tab: QueryTab }): React.JSX.Element
         const risk = explain ? null : analyzeSqlRisk(sql)
         const warning = (policy?.requireEnhancedReview ? 'STAGING: Review the target and consequences. ' : '') + (explain ? 'Retrieve an estimated plan. Optimizer work and locks may still occur.' : batch
             ? 'Statements execute sequentially and stop on failure. Earlier changes may already be committed. This is not an atomic transaction.'
-            : 'SQL may modify data permanently.')
+            : risk?.findings.every(f => f.code === 'READ_ONLY_METADATA') && risk.statementCount === 1
+                ? 'Metadata inspection only. Verify the target database.'
+                : 'SQL may modify data permanently.')
         const transactionBefore = useManualTransactionStore.getState().transactions[tab.id]?.transactionId
         const accepted = await new Promise<boolean>(resolve => {
             decision.current = resolve

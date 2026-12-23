@@ -16,6 +16,22 @@ export interface SqlRiskReport {
 
 const rank: Record<SqlRiskLevel, number> = { low: 0, medium: 1, high: 2, critical: 3, unknown: 4 }
 
+// Match complete, narrowly scoped metadata forms. Do not allow arbitrary SHOW
+// suffixes, WHERE expressions, or EXPLAIN ANALYZE (which can execute queries).
+const metadataIdentifier = '(?:[A-Z_][A-Z0-9_$]*|\\?)'
+const metadataTable = `${metadataIdentifier}(?:\\s*\\.\\s*${metadataIdentifier})?`
+const metadataDatabase = `(?:\\s+(?:FROM|IN)\\s+${metadataIdentifier})?`
+const metadataLike = '(?:\\s+LIKE\\s+\\?)?'
+const metadataPatterns = [
+    `SHOW\\s+(?:DATABASES|SCHEMAS)${metadataLike}`,
+    `SHOW\\s+(?:FULL\\s+)?TABLES${metadataDatabase}${metadataLike}`,
+    `SHOW\\s+(?:FULL\\s+)?(?:COLUMNS|FIELDS)\\s+(?:FROM|IN)\\s+${metadataTable}${metadataDatabase}${metadataLike}`,
+    `SHOW\\s+(?:INDEX|INDEXES|KEYS)\\s+(?:FROM|IN)\\s+${metadataTable}${metadataDatabase}`,
+    `SHOW\\s+CREATE\\s+(?:TABLE|VIEW|DATABASE)\\s+${metadataTable}`,
+    `SHOW\\s+TABLE\\s+STATUS${metadataDatabase}${metadataLike}`,
+    `(?:DESCRIBE|DESC)\\s+${metadataTable}(?:\\s+${metadataIdentifier})?`,
+].map(pattern => new RegExp(`^${pattern}\\s*;?\\s*$`, 'i'))
+
 /** Lexical inspection only; not a grammar, authorization check or proof of safety. */
 export function analyzeSqlRisk(source: string): SqlRiskReport {
     const findings: SqlRiskFinding[] = []
@@ -46,7 +62,9 @@ export function analyzeSqlRisk(source: string): SqlRiskReport {
             }
             if (depth !== 0) { add(n, 'unknown', 'PARENTHESES', 'Unbalanced parentheses.'); continue }
             const verb = top[0]
-            if (verb === 'UPDATE' || verb === 'DELETE') {
+            if (metadataPatterns.some(pattern => pattern.test(masked.trim()))) {
+                add(n, 'low', 'READ_ONLY_METADATA', 'Supported metadata inspection; does not modify table records.')
+            } else if (verb === 'UPDATE' || verb === 'DELETE') {
                 add(n, top.includes('WHERE') ? 'high' : 'critical', top.includes('WHERE') ? 'DATA_CHANGE' : 'MISSING_WHERE', top.includes('WHERE') ? 'Changes existing records. Verify the predicate and affected rows.' : 'No top-level WHERE detected. Many or all records may be affected.')
             } else if (['DROP', 'TRUNCATE'].includes(verb)) {
                 add(n, 'critical', 'DESTRUCTIVE_DDL', 'May remove data or database objects; rollback may not be possible.')

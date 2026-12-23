@@ -282,7 +282,7 @@ export default function DataGrid({
 
         enableColumnResizing: true,
 
-        columnResizeMode: 'onEnd',
+        columnResizeMode: 'onChange',
 
         columnResizeDirection: 'ltr',
 

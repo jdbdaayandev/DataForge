@@ -11,8 +11,7 @@ import {
     AlertCircle,
     Unplug,
     Table2,
-    Lock,
-    Pencil
+    Lock
 } from 'lucide-react'
 
 import type {
@@ -64,9 +63,7 @@ import {
     getTableReference
 } from '../utils/table.utils'
 
-import {
-    databaseService
-} from '@/services/database.service'
+import { useConnectionProtection } from '@/features/connections/hooks/useConnectionProtection'
 
 import DataGrid
     from '@/features/data-grid/components/DataGrid'
@@ -115,33 +112,9 @@ interface InspectedColumn {
     hasDefault: boolean
 }
 
-interface WritableMetadata {
-    requestKey: string
-    columns: InspectedColumn[]
-    error: string | null
-}
-
 // Keep writes disabled until backend safety verification is complete.
 const MUTATION_WRITES_ENABLED: boolean = false
-
 const EMPTY_METADATA: ColumnInfo[] = []
-
-const EMPTY_INSPECTED: InspectedColumn[] = []
-
-function quoteIdentifier(
-    identifier: string
-): string {
-    if (
-        !identifier ||
-        identifier.includes('\0')
-    ) {
-        throw new Error(
-            'Invalid database identifier.'
-        )
-    }
-
-    return `\`${identifier.replace(/`/g, '``')}\``
-}
 
 export default function TableDataPanel({
     tabId,
@@ -216,183 +189,20 @@ export default function TableDataPanel({
     const tableName =
         node.tableName ?? node.name
 
-    const [writableMetadata, setWritableMetadata] =
-        useState<WritableMetadata | null>(null)
-
-    const canInspectColumns = Boolean(
-        isConnected &&
-        !isPending &&
-        result &&
-        connectionId &&
-        databaseName &&
-        node.type === 'table' &&
-        (
-            node.engine === 'mysql' ||
-            node.engine === 'mariadb'
-        )
-    )
-
-    useEffect(() => {
-        if (
-            !canInspectColumns ||
-            !connectionId ||
-            !databaseName
-        ) {
-            return
-        }
-
-        let cancelled = false
-
-        const id = connectionId
-
-        const database = databaseName
-
-        async function inspectColumns(): Promise<void> {
-            try {
-                const sql =
-                    `SHOW FULL COLUMNS FROM ${
-                        quoteIdentifier(database)
-                    }.${
-                        quoteIdentifier(tableName)
-                    }`
-
-                const response =
-                    await databaseService.query.execute(
-                        id,
-                        sql
-                    )
-
-                const findIndex = (
-                    name: string
-                ): number => {
-                    return response.columns.findIndex(
-                        column =>
-                            column.name.toLowerCase() === name
-                    )
-                }
-
-                const fieldIndex =
-                    findIndex('field')
-
-                const extraIndex =
-                    findIndex('extra')
-
-                const privilegesIndex =
-                    findIndex('privileges')
-
-                const defaultIndex =
-                    findIndex('default')
-
-                if (
-                    fieldIndex === -1 ||
-                    extraIndex === -1 ||
-                    privilegesIndex === -1 ||
-                    defaultIndex === -1
-                ) {
-                    throw new Error(
-                        'Column metadata is unavailable.'
-                    )
-                }
-
-                const columns: InspectedColumn[] = []
-
-                for (const row of response.rows) {
-                    const field =
-                        row[fieldIndex]
-
-                    const extra =
-                        row[extraIndex]
-
-                    const privileges =
-                        row[privilegesIndex]
-
-                    const defaultValue =
-                        row[defaultIndex]
-
-                    if (
-                        typeof field !== 'string' ||
-                        typeof extra !== 'string' ||
-                        typeof privileges !== 'string'
-                    ) {
-                        continue
-                    }
-
-                    const generated =
-                        /(?:virtual|stored|persistent)\s+generated/i.test(
-                            extra
-                        )
-
-                    const permissions =
-                        privileges
-                            .toLowerCase()
-                            .split(',')
-                            .map(
-                                item => item.trim()
-                            )
-
-                    columns.push({
-                        name: field,
-
-                        generated,
-
-                        canUpdate:
-                            !generated &&
-                            permissions.includes('update'),
-
-                        canInsert:
-                            !generated &&
-                            permissions.includes('insert'),
-
-                        hasDefault:
-                            (
-                                defaultValue !== null &&
-                                defaultValue !== undefined
-                            ) ||
-                            /default_generated/i.test(extra)
-                    })
-                }
-
-                if (!cancelled) {
-                    setWritableMetadata({
-                        requestKey,
-                        columns,
-                        error: null
-                    })
-                }
-            } catch (error) {
-                if (!cancelled) {
-                    setWritableMetadata({
-                        requestKey,
-                        columns: [],
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : 'Unable to inspect columns.'
-                    })
-                }
-            }
-        }
-
-        void inspectColumns()
-
-        return () => {
-            cancelled = true
-        }
-    }, [
-        canInspectColumns,
-        connectionId,
-        databaseName,
-        tableName,
-        requestKey
-    ])
-
-    const writableReady =
-        writableMetadata?.requestKey === requestKey
-
-    const inspectedColumns =
-        writableReady
-            ? writableMetadata.columns
-            : EMPTY_INSPECTED
+    const protection = useConnectionProtection(connectionId, isConnected && !isPending, loadedConnectedAt ?? undefined)
+    const policy = protection?.policy
+    const canInspectColumns = Boolean(isConnected && !isPending && result && connectionId &&
+        databaseName && node.type === 'table' && (node.engine === 'mysql' || node.engine === 'mariadb'))
+    const inspectedColumns = useMemo<InspectedColumn[]>(() => metadata.flatMap(column => {
+        const attributes = column.mysqlAttributes
+        if (!attributes || typeof attributes.privileges !== 'string' || typeof attributes.extra !== 'string') return []
+        const generated = Boolean(attributes.generationExpression) || /(?:virtual|stored|persistent)\s+generated/i.test(attributes.extra)
+        const permissions = attributes.privileges.toLowerCase().split(',').map(value => value.trim())
+        return [{ name: column.name, generated,
+            canUpdate: !generated && permissions.includes('update'),
+            canInsert: !generated && permissions.includes('insert'),
+            hasDefault: column.defaultValue !== null || /default_generated/i.test(attributes.extra) }]
+    }), [metadata])
 
     const inspectedMap = useMemo(
         () => new Map(
@@ -455,8 +265,7 @@ export default function TableDataPanel({
 
     const metadataReady =
         canInspectColumns &&
-        writableReady &&
-        !writableMetadata?.error &&
+        Boolean(policy && !policy.readOnly && !policy.requireEnhancedReview) &&
         !structureState.isLoading &&
         !structureState.error &&
         metadata.length > 0 &&
@@ -801,18 +610,16 @@ export default function TableDataPanel({
     } else if (staleDraft) {
         readOnlyReason =
             'The original record context changed.'
-    } else if (
-        structureState.isLoading ||
-        (
-            canInspectColumns &&
-            !writableReady
-        )
-    ) {
-        readOnlyReason =
-            'Checking column metadata...'
+    } else if (protection?.error) {
+        readOnlyReason = `Unable to verify connection protection: ${protection.error}`
+    } else if (policy?.readOnly || policy?.requireEnhancedReview) {
+        readOnlyReason = 'Connection protection prevents inline editing for this environment.'
+    } else if (structureState.error) {
+        readOnlyReason = `Unable to verify table metadata: ${structureState.error}`
+    } else if (structureState.isLoading || (canInspectColumns && !policy)) {
+        readOnlyReason = 'Checking column metadata...'
     } else if (!metadataReady) {
-        readOnlyReason =
-            'Unable to verify table metadata.'
+        readOnlyReason = 'Unable to verify table metadata. Column privileges or table context are unavailable.'
     } else if (!generationReady) {
         readOnlyReason = 'Waiting for an eligible draft generation.'
     } else if (!edits.hasPrimaryKey) {
@@ -855,6 +662,7 @@ export default function TableDataPanel({
 
         setSelection(null)
 
+        structureState.refresh()
         refresh()
     }
 
@@ -1070,29 +878,12 @@ export default function TableDataPanel({
                     {verificationMessage ?? 'Transaction verification is required. Pending changes are protected.'}
                 </div>
             )}
-            {/* Pending Changes Notice */}
-
-            {hasChanges ? (
-                <div className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-                    <Pencil size={13}/>
-
-                    {requiresVerification
-                        ? 'Pending changes are protected until transaction reconciliation.'
-                        : staleDraft
-                        ? 'The original data context changed. Discard pending changes before continuing.'
-                        : 'Pending changes are stored locally until committed.'}
+            {/* Keep exceptional draft warnings; the toolbar already shows ordinary changes. */}
+            {hasChanges && staleDraft && !requiresVerification && (
+                <div role="alert" className="flex shrink-0 items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    <Lock size={13}/>
+                    The original data context changed. Discard pending changes before continuing.
                 </div>
-            ) : (
-                isConnected &&
-                result &&
-                !editable &&
-                readOnlyReason && (
-                    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface px-3 py-2 text-xs text-muted">
-                        <Lock size={13}/>
-
-                        {readOnlyReason}
-                    </div>
-                )
             )}
 
             {selectedRowModified && (
@@ -1300,7 +1091,7 @@ export default function TableDataPanel({
             {/* Pagination */}
 
             <DataGridPagination
-                key={requestKey}
+                key={`pagination:${requestKey}`}
 
                 result={result}
                 page={page}
@@ -1361,7 +1152,7 @@ export default function TableDataPanel({
 
             {mutations.insertDialogOpen && (
                 <InsertRecordDialog
-                    key={requestKey}
+                    key={`insert:${requestKey}`}
 
                     tableName={tableName}
 

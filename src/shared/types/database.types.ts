@@ -129,6 +129,7 @@ export interface ColumnInfo {
         characterSet: string | null
         collation: string | null
         generationExpression: string | null
+        privileges?: string
     }
 
     comment?: string

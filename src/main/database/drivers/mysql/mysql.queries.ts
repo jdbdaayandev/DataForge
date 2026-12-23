@@ -49,6 +49,26 @@ export const MYSQL_QUERIES = {
         ORDER BY ORDINAL_POSITION
     `,
 
+    COLUMNS_LEGACY: `
+        SELECT
+            COLUMN_NAME,
+            DATA_TYPE,
+            COLUMN_TYPE,
+            IS_NULLABLE,
+            COLUMN_KEY,
+            COLUMN_DEFAULT,
+            ORDINAL_POSITION,
+            EXTRA,
+            COLUMN_COMMENT,
+            CHARACTER_SET_NAME,
+            COLLATION_NAME,
+            NULL AS GENERATION_EXPRESSION
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = ?
+          AND TABLE_NAME = ?
+        ORDER BY ORDINAL_POSITION
+    `,
+
     INDEXES: `
         SELECT
             INDEX_NAME,

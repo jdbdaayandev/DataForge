@@ -1,5 +1,5 @@
 import Select from '@/components/ui/Select'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import {
     ChevronsLeft,
@@ -69,6 +69,7 @@ export default function DataGridPagination({
     onGoToPage,
     onPageSizeChange
 }: DataGridPaginationProps): React.JSX.Element {
+    const jumpId = useId()
     const [jumpValue, setJumpValue] =
         useState<string | null>(null)
 
@@ -211,14 +212,14 @@ export default function DataGridPagination({
                 className="flex shrink-0 items-center gap-1.5"
             >
                 <label
-                    htmlFor="grid-page-jump"
+                    htmlFor={jumpId}
                     className="text-xs text-muted"
                 >
                     Go to
                 </label>
 
                 <input
-                    id="grid-page-jump"
+                    id={jumpId}
                     type="number"
                     min={1}
                     step={1}

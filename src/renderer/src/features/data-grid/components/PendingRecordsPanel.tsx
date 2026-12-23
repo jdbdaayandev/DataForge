@@ -40,12 +40,14 @@ export default function PendingRecordsPanel({
     onRemoveInserted,
     onRestoreDeleted
 }: PendingRecordsPanelProps): React.JSX.Element | null {
-    const [expanded, setExpanded] =
-        useState(true)
+    const [collapsedCount, setCollapsedCount] =
+        useState<number | null>(null)
 
     const total =
         inserted.length +
         deleted.length
+
+    const expanded = collapsedCount !== total
 
     if (total === 0) {
         return null
@@ -58,7 +60,7 @@ export default function PendingRecordsPanel({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() =>
-                    setExpanded(previous => !previous)
+                    setCollapsedCount(expanded ? total : null)
                 }
                 className="flex h-9 w-full items-center gap-2 px-3 text-xs hover:bg-secondary"
             >

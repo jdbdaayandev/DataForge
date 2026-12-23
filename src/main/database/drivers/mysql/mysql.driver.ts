@@ -476,7 +476,18 @@ export class MySQLDriver implements DatabaseDriver {
 
         } catch (error) {
 
-            throw this.handleError(error)
+            const rawCode = typeof error === 'object' && error !== null && 'code' in error
+                ? String(error.code) : 'UNKNOWN_ERROR'
+            const code = /^[A-Z0-9_]{1,80}$/.test(rawCode) ? rawCode : 'UNKNOWN_ERROR'
+            // Older servers may not expose GENERATION_EXPRESSION.
+            // Retry only the column query, and only for an unknown field.
+            if (sql === MYSQL_QUERIES.COLUMNS && code === 'ER_BAD_FIELD_ERROR') {
+                return this.metadataQuery<T>(MYSQL_QUERIES.COLUMNS_LEGACY, parameters)
+            }
+            const operation = Object.entries(MYSQL_QUERIES).find(([, query]) => query === sql)?.[0] ?? 'METADATA'
+            console.warn('[DataForge] Metadata query failed:', operation, code)
+            const normalized = this.handleError(error)
+            throw new DatabaseError(normalized.code, `${normalized.message} [${operation}: ${code}]`, normalized.retryable)
         }
     }
 
@@ -672,6 +683,26 @@ export class MySQLDriver implements DatabaseDriver {
                 ]
             )
 
+        // Keep structure browsing independent of optional privilege inspection.
+        const privileges = new Map<string, string>()
+        try {
+            const connection = this.requireConnection()
+            const [fields] = await connection.query<RowDataPacket[]>({
+                sql: `SHOW FULL COLUMNS FROM ${qualifyTable(table)}`,
+                timeout: this.queryTimeout * 1000
+            })
+            for (const field of fields) {
+                if (typeof field.Field === 'string' && typeof field.Privileges === 'string') {
+                    privileges.set(field.Field, field.Privileges)
+                }
+            }
+        } catch (error) {
+            // Fail closed for editing, but retain readable table metadata.
+            const code = typeof error === 'object' && error !== null && 'code' in error
+                ? String(error.code) : 'UNKNOWN_ERROR'
+            console.warn('[DataForge] Column privilege inspection failed:', code)
+        }
+
         return rows.map(row => ({
 
             name: row.COLUMN_NAME,
@@ -703,7 +734,8 @@ export class MySQLDriver implements DatabaseDriver {
                 extra: row.EXTRA,
                 characterSet: row.CHARACTER_SET_NAME,
                 collation: row.COLLATION_NAME,
-                generationExpression: row.GENERATION_EXPRESSION
+                generationExpression: row.GENERATION_EXPRESSION,
+                privileges: privileges.get(row.COLUMN_NAME)
             },
 
             comment:

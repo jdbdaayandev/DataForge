@@ -42,3 +42,15 @@ export function generateModifyColumn(database: string, table: string, schema: Ta
   }
   return `ALTER TABLE ${identifier(database)}.${identifier(table)}\n  MODIFY COLUMN ${definition} COMMENT ${literal(comment)};`
 }
+
+/** Only enable AUTO_INCREMENT on a plain, single-column integer primary key. */
+export function generateEnableAutoIncrement(database: string, table: string, schema: TableStructure, name: string): string {
+  const c = schema.columns.find(column => column.name === name)
+  const pk = schema.indexes.find(index => index.primary)
+  if (!c || !c.primaryKey || c.nullable || c.autoIncrement || c.defaultValue !== null || !pk || pk.columns.length !== 1 || pk.columns[0] !== name) throw new Error('Requires a non-null single-column primary key without an explicit default.')
+  if (schema.columns.some(column => column.autoIncrement) || schema.foreignKeys.some(f => f.columns.includes(name))) throw new Error('Existing AUTO_INCREMENT or foreign-key dependency is not supported.')
+  const a = c.mysqlAttributes
+  if (!a || a.extra !== '' || (a.generationExpression !== '' && a.generationExpression !== null)) throw new Error('Unsupported column attributes.')
+  if (!/^(tinyint|smallint|mediumint|int|bigint)(?:\(\d{1,3}\))?(?: unsigned)?$/i.test(c.columnType)) throw new Error('Requires a plain integer column.')
+  return `ALTER TABLE ${identifier(database)}.${identifier(table)} MODIFY COLUMN ${identifier(name)} ${c.columnType} NOT NULL AUTO_INCREMENT COMMENT ${literal(c.comment ?? '')};`
+}

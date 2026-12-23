@@ -9,9 +9,12 @@ export interface ExportWizardDraft {
     utf8Bom: boolean
     prettyJson: boolean
     xlsxHeader: boolean
+    columns: string[] | null
+    scope: 'all' | 'limit'
+    rowLimit: string
 }
 export function createExportDraft(target: TransferTarget): ExportWizardDraft {
-    return { target, format: null, csv: { delimiter: ',', includeHeader: true, nullToken: '', protectFormulas: true }, utf8Bom: true, prettyJson: true, xlsxHeader: true }
+    return { target, format: null, csv: { delimiter: ',', includeHeader: true, nullToken: '', protectFormulas: true }, utf8Bom: true, prettyJson: true, xlsxHeader: true, columns: null, scope: 'all', rowLimit: '1000' }
 }
 
 export function validateExportFormat(draft: ExportWizardDraft): string | null {

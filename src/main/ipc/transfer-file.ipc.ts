@@ -1,9 +1,10 @@
+import { exportJson } from '../database/transfer/json-export.engine'
 import { exportCsv } from '../database/transfer/csv-export.engine'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { TRANSFER_FILE_CHANNELS as CHANNELS } from '../../shared/constants/transfer-file.channels'
-import type { TransferFormat, CsvExportRequest, CsvExportResult } from '../../shared/types/data-transfer.types'
+import type { TransferFormat, CsvExportRequest, CsvExportResult, JsonExportRequest, JsonExportResult } from '../../shared/types/data-transfer.types'
 import type { TransferFileResult } from '../../shared/types/transfer-file.types'
 import { grantTransferFile, releaseOwnerTransferFiles, releaseTransferFile } from '../database/transfer/transfer-file.registry'
 
@@ -101,6 +102,17 @@ export function registerTransferFileIPC(): void {
             return await exportCsv(owner, input)
         } catch (error) {
             return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'CSV export failed. Check the database connection and destination.' }
+        } finally { exporting.delete(owner) }
+    })
+    ipcMain.handle(CHANNELS.EXPORT_JSON, async (event, input: JsonExportRequest): Promise<JsonExportResult> => {
+        getWindow(event)
+        const owner = event.sender.id
+        if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
+        exporting.add(owner)
+        try {
+            return await exportJson(owner, input)
+        } catch (error) {
+            return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'JSON export failed. Check the database connection and destination.' }
         } finally { exporting.delete(owner) }
     })
     ipcMain.handle(CHANNELS.RELEASE, (event, token: unknown) => {

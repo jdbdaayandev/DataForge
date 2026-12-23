@@ -6,5 +6,6 @@ export const transferFileAPI: TransferFileAPI = {
     selectImport: format => ipcRenderer.invoke(CHANNELS.SELECT_IMPORT, format),
     selectExport: (format, suggestedName) => ipcRenderer.invoke(CHANNELS.SELECT_EXPORT, format, suggestedName),
     exportCsv: input => ipcRenderer.invoke(CHANNELS.EXPORT_CSV, input),
+    exportJson: input => ipcRenderer.invoke(CHANNELS.EXPORT_JSON, input),
     release: token => ipcRenderer.invoke(CHANNELS.RELEASE, token)
 }

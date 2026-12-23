@@ -46,3 +46,11 @@ export interface CsvExportRequest {
 export type CsvExportResult =
     | { status: 'completed'; rows: number; bytes: number }
     | { status: 'error'; message: string }
+
+export interface JsonExportRequest {
+    target: TransferTarget
+    fileToken: string
+    pretty: boolean
+}
+
+export type JsonExportResult = CsvExportResult

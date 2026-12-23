@@ -1,3 +1,4 @@
+import { beginExport, endExport, exportStatus, cancelExport, ExportCancelled } from '../database/transfer/export-job'
 import { exportXlsx } from '../database/transfer/xlsx-export.engine'
 import { exportSql } from '../database/transfer/sql-export.engine'
 import { exportJson } from '../database/transfer/json-export.engine'
@@ -100,45 +101,55 @@ export function registerTransferFileIPC(): void {
         const owner = event.sender.id
         if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
         exporting.add(owner)
+        beginExport(owner)
         try {
             return await exportCsv(owner, input)
         } catch (error) {
+            if (error instanceof ExportCancelled) return { status: 'cancelled' }
             return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'CSV export failed. Check the database connection and destination.' }
-        } finally { exporting.delete(owner) }
+        } finally { endExport(owner); exporting.delete(owner) }
     })
     ipcMain.handle(CHANNELS.EXPORT_JSON, async (event, input: JsonExportRequest): Promise<JsonExportResult> => {
         getWindow(event)
         const owner = event.sender.id
         if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
         exporting.add(owner)
+        beginExport(owner)
         try {
             return await exportJson(owner, input)
         } catch (error) {
+            if (error instanceof ExportCancelled) return { status: 'cancelled' }
             return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'JSON export failed. Check the database connection and destination.' }
-        } finally { exporting.delete(owner) }
+        } finally { endExport(owner); exporting.delete(owner) }
     })
     ipcMain.handle(CHANNELS.EXPORT_SQL, async (event, input: SqlExportRequest): Promise<SqlExportResult> => {
         getWindow(event)
         const owner = event.sender.id
         if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
         exporting.add(owner)
+        beginExport(owner)
         try {
             return await exportSql(owner, input)
         } catch (error) {
+            if (error instanceof ExportCancelled) return { status: 'cancelled' }
             return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'SQL export failed. Check the database connection and destination.' }
-        } finally { exporting.delete(owner) }
+        } finally { endExport(owner); exporting.delete(owner) }
     })
     ipcMain.handle(CHANNELS.EXPORT_XLSX, async (event, input: XlsxExportRequest): Promise<XlsxExportResult> => {
         getWindow(event)
         const owner = event.sender.id
         if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
         exporting.add(owner)
+        beginExport(owner)
         try {
             return await exportXlsx(owner, input)
         } catch (error) {
+            if (error instanceof ExportCancelled) return { status: 'cancelled' }
             return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'Excel export failed. Check the database connection and destination.' }
-        } finally { exporting.delete(owner) }
+        } finally { endExport(owner); exporting.delete(owner) }
     })
+    ipcMain.handle(CHANNELS.EXPORT_STATUS, event => { getWindow(event); return exportStatus(event.sender.id) })
+    ipcMain.handle(CHANNELS.EXPORT_CANCEL, event => { getWindow(event); return cancelExport(event.sender.id) })
     ipcMain.handle(CHANNELS.RELEASE, (event, token: unknown) => {
         getWindow(event)
         if (typeof token === 'string' && token.length === 36) releaseTransferFile(event.sender.id, token)

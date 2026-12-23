@@ -4,7 +4,7 @@ import Dialog from '@/components/ui/Dialog'
 import Button from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
-import type { TransferFormat, TransferTarget } from '@shared/types/data-transfer.types'
+import type { TransferFormat, TransferTarget, ExportJobStatus, CsvExportResult } from '@shared/types/data-transfer.types'
 import { createExportDraft, EXPORT_STEPS, validateExportFormat } from '../types/export-wizard.types'
 
 import { useTableStructure } from '@/features/tables/hooks/useTableStructure'
@@ -54,10 +54,39 @@ export default function ExportWizard({ target, onClose }: { target: TransferTarg
     const scopeValid = draft.scope === 'all' || (/^\d+$/.test(draft.rowLimit) && Number(draft.rowLimit) >= 1 && Number(draft.rowLimit) <= 100000 && available.some(c => c.primaryKey))
     const nextAllowed = live && !error && !choosing && (step === 0 || columnsValid) && (step < 2 || scopeValid) && (step < 4 || file?.format === draft.format)
 
+    const [running, setRunning] = useState(false)
+    const [progress, setProgress] = useState<ExportJobStatus | null>(null)
+    const [result, setResult] = useState<CsvExportResult | null>(null)
+    const [cancelling, setCancelling] = useState(false)
+    const active = useRef(false)
+    useEffect(() => {
+        if (!running) return
+        let disposed = false
+        const poll = () => { void window.dataforge.transferFile.exportStatus().then(value => { if (!disposed) setProgress(value) }).catch(() => undefined) }
+        poll()
+        const timer = setInterval(poll, 250)
+        return () => { disposed = true; clearInterval(timer) }
+    }, [running])
+    async function execute(): Promise<void> {
+        if (active.current || !nextAllowed || !file || !draft.format) return
+        active.current = true; setRunning(true); setResult(null); setProgress(null); setCancelling(false)
+        const api = window.dataforge.transferFile
+        const input = { target, fileToken: file.token, columns: selected.map(c => c.name), ...(draft.scope === 'limit' ? { rowLimit: Number(draft.rowLimit) } : {}) }
+        try {
+            const outcome = await (draft.format === 'csv' ? api.exportCsv({ ...input, options: draft.csv, utf8Bom: draft.utf8Bom }) : draft.format === 'json' ? api.exportJson({ ...input, pretty: draft.prettyJson }) : draft.format === 'sql' ? api.exportSql(input) : api.exportXlsx({ ...input, includeHeader: draft.xlsxHeader }))
+            if (mounted.current) { setResult(outcome); if (outcome.status === 'completed') { fileRef.current = null; setFile(null) } }
+        } catch { if (mounted.current) setResult({ status: 'error', message: 'Export failed. Check the connection and destination.' }) }
+        finally { active.current = false; if (mounted.current) { setRunning(false); setCancelling(false) } }
+    }
+    async function cancel(): Promise<void> {
+        setCancelling(true)
+        try { if (!await window.dataforge.transferFile.cancelExport()) setCancelling(false) }
+        catch { setCancelling(false) }
+    }
     const fieldClass = "rounded border border-border bg-surface px-2 py-1 text-sm"
     return (
-        <Dialog open title="Export Wizard" description={`${target.table.databaseName} / ${target.table.tableName}`} onClose={() => { if (!choosing) onClose() }} className="max-w-3xl"
-            footer={<><Button variant="outline" disabled={choosing} onClick={onClose}>{step === 5 ? 'Close' : 'Cancel'}</Button><Button variant="outline" disabled={step === 0 || choosing} onClick={() => setStep(s => s - 1)}>Back</Button>{step < 5 ? <Button disabled={!nextAllowed} onClick={() => setStep(s => s + 1)}>Next</Button> : <Button disabled>Export (next phase)</Button>}</>}>
+        <Dialog open title="Export Wizard" description={`${target.table.databaseName} / ${target.table.tableName}`} onClose={() => { if (!choosing && !active.current) onClose() }} className="max-w-3xl"
+            footer={running ? <Button variant="outline" disabled={cancelling || progress?.cancellable === false} onClick={() => void cancel()}>{cancelling ? 'Cancelling…' : 'Cancel export'}</Button> : <><Button variant="outline" disabled={choosing} onClick={onClose}>{step === 5 ? 'Close' : 'Cancel'}</Button><Button variant="outline" disabled={step === 0 || choosing} onClick={() => { setResult(null); setStep(s => s - 1) }}>Back</Button>{step < 5 ? <Button disabled={!nextAllowed} onClick={() => setStep(s => s + 1)}>Next</Button> : <Button disabled={!nextAllowed || result?.status === 'completed'} onClick={() => void execute()}>Export</Button>}</>}>
             <ol className="mb-5 flex flex-wrap gap-2" aria-label="Export steps">
                 {EXPORT_STEPS.map((label, index) => <li key={label} aria-current={index === step ? 'step' : undefined} className={cn('rounded border px-2 py-1 text-xs', index === step ? 'border-primary text-primary' : 'border-border text-muted')}>{index + 1}. {label}</li>)}
             </ol>
@@ -109,9 +138,10 @@ export default function ExportWizard({ target, onClose }: { target: TransferTarg
             </section> : <section className="space-y-3 text-sm">
                 <h3 className="font-semibold">Review export configuration</h3>
                 <dl className="grid grid-cols-[auto_1fr] gap-2 rounded border border-border p-3"><dt>Table</dt><dd>{target.table.databaseName}.{target.table.tableName}</dd><dt>Format</dt><dd>{draft.format?.toUpperCase()}</dd><dt>Columns</dt><dd className="break-all">{selected.map(c => c.name).join(', ')}</dd><dt>Scope</dt><dd>{draft.scope === 'all' ? 'Entire table' : `First ${draft.rowLimit} rows by primary key`}</dd><dt>Destination</dt><dd className="break-all">{file?.name}</dd><dt>Settings</dt><dd>{draft.format === 'csv' ? `Delimiter: ${draft.csv.delimiter === '\t' ? 'Tab' : draft.csv.delimiter}; headers: ${draft.csv.includeHeader}; formula protection: ${draft.csv.protectFormulas}; BOM: ${draft.utf8Bom}; NULL: ${JSON.stringify(draft.csv.nullToken)}` : draft.format === 'json' ? `Pretty print: ${draft.prettyJson}` : draft.format === 'xlsx' ? `Headers: ${draft.xlsxHeader}` : 'Transactional INSERT statements'}</dd></dl>
-                <p className="text-xs text-warning">Review only. Export execution, row filtering and column projection in the engines are not enabled in this update.</p>
+                {running && <div role="status" className="space-y-2"><p>{cancelling ? 'Cancellation requested…' : progress?.stage ?? 'Starting export…'}</p><progress className="w-full" max={Math.max(1, progress?.totalRows ?? 1)} value={progress?.totalRows === undefined ? undefined : progress.processedRows}/><p>{progress?.processedRows ?? 0} / {progress?.totalRows ?? '…'} rows</p></div>}
+                {result && <p role="status" className={result.status === 'error' ? 'text-warning' : 'text-muted'}>{result.status === 'completed' ? `Export completed: ${result.rows} rows, ${result.bytes} bytes.` : result.status === 'cancelled' ? 'Export cancelled. No new file was published.' : result.message}</p>}
             </section>}
-            <p className="mt-4 text-xs text-muted">No export file is created by this wizard preview.</p>
+            <p className="mt-4 text-xs text-muted">Exports committed database records only. Existing destination files are replaced only when export succeeds.</p>
         </Dialog>
     )
 }

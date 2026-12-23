@@ -1,3 +1,4 @@
+import { buildExportSelect, checkExport, reportExport, commitExport } from './export-job'
 import mysql from 'mysql2/promise'
 import { open, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -31,20 +32,12 @@ export async function exportSql(owner: number, input: SqlExportRequest): Promise
         await connection.query('START TRANSACTION READ ONLY')
         const table = qualifyTable(target.table)
         const [metadata] = await connection.query({ sql: `SHOW FULL COLUMNS FROM ${table}`, rowsAsArray: true, timeout })
-        if (!Array.isArray(metadata)) throw new Error('Unable to read table columns.')
-        const selected: string[] = []
-        for (const item of metadata as unknown as unknown[][]) {
-            if (!Array.isArray(item) || typeof item[0] !== 'string' || typeof item[6] !== 'string') throw new Error('Invalid column metadata.')
-            if (/\b(?:VIRTUAL|STORED|PERSISTENT) GENERATED\b/i.test(item[6])) continue
-            if (typeof item[1] === 'string' && /^(geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)\b/i.test(item[1])) throw new Error('Spatial columns are not supported by SQL export.')
-            selected.push(quoteMySQLIdentifier(item[0]))
-        }
-        if (!selected.length) throw new Error('No writable columns found.')
-        const [raw, fields] = await connection.query({ sql: `SELECT ${selected.join(', ')} FROM ${table} LIMIT ${MAX_ROWS + 1}`, rowsAsArray: true, timeout })
+        const [raw, fields] = await connection.query({ sql: buildExportSelect(table, metadata, input, true), rowsAsArray: true, timeout })
         assertSession()
         if (!Array.isArray(raw) || !fields?.length || raw.some(row => !Array.isArray(row) || row.length !== fields.length)) throw new Error('Unsupported export result.')
         if (raw.length > MAX_ROWS) throw new Error('SQL export exceeds the 100,000 row limit.')
         const columns = fields.map(field => field.name)
+        checkExport(owner)
         const handle = await open(temporary, 'wx', 0o600)
         created = true
         let bytes = 0
@@ -58,6 +51,7 @@ export async function exportSql(owner: number, input: SqlExportRequest): Promise
             const prefix = `INSERT INTO ${table} (${columns.map(quoteMySQLIdentifier).join(', ')}) VALUES `
             await write('-- DataForge SQL data export\n-- Requires an existing compatible table.\nSTART TRANSACTION;\n')
             for (let offset = 0; offset < raw.length; offset += 250) {
+                reportExport(owner, offset, raw.length)
                 assertSession()
                 resolveTransferFile(owner, fileToken, 'export', 'sql')
                 for (const row of raw.slice(offset, offset + 250) as unknown as unknown[][]) {
@@ -69,6 +63,8 @@ export async function exportSql(owner: number, input: SqlExportRequest): Promise
         } finally { await handle.close() }
         assertSession()
         resolveTransferFile(owner, fileToken, 'export', 'sql')
+        reportExport(owner, raw.length, raw.length)
+        commitExport(owner)
         await rename(temporary, grant.path)
         created = false
         releaseTransferFile(owner, fileToken)

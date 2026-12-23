@@ -1,4 +1,4 @@
-import type { TransferFormat, CsvExportRequest, CsvExportResult, JsonExportRequest, JsonExportResult, SqlExportRequest, SqlExportResult, XlsxExportRequest, XlsxExportResult } from './data-transfer.types'
+import type { ExportJobStatus, TransferFormat, CsvExportRequest, CsvExportResult, JsonExportRequest, JsonExportResult, SqlExportRequest, SqlExportResult, XlsxExportRequest, XlsxExportResult } from './data-transfer.types'
 
 export interface TransferFileSelection {
     token: string
@@ -19,5 +19,7 @@ export interface TransferFileAPI {
     exportJson(input: JsonExportRequest): Promise<JsonExportResult>
     exportSql(input: SqlExportRequest): Promise<SqlExportResult>
     exportXlsx(input: XlsxExportRequest): Promise<XlsxExportResult>
+    exportStatus(): Promise<ExportJobStatus | null>
+    cancelExport(): Promise<boolean>
     release(token: string): Promise<void>
 }

@@ -36,7 +36,18 @@ export interface TransferProgress {
     message?: string
 }
 
-export interface CsvExportRequest {
+export interface ExportSelection {
+    columns?: string[]
+    rowLimit?: number
+}
+export interface ExportJobStatus {
+    processedRows: number
+    totalRows?: number
+    stage: string
+    cancellable: boolean
+}
+
+export interface CsvExportRequest extends ExportSelection {
     target: TransferTarget
     fileToken: string
     options: CsvOptions
@@ -46,8 +57,9 @@ export interface CsvExportRequest {
 export type CsvExportResult =
     | { status: 'completed'; rows: number; bytes: number }
     | { status: 'error'; message: string }
+    | { status: 'cancelled' }
 
-export interface JsonExportRequest {
+export interface JsonExportRequest extends ExportSelection {
     target: TransferTarget
     fileToken: string
     pretty: boolean
@@ -55,14 +67,14 @@ export interface JsonExportRequest {
 
 export type JsonExportResult = CsvExportResult
 
-export interface SqlExportRequest {
+export interface SqlExportRequest extends ExportSelection {
     target: TransferTarget
     fileToken: string
 }
 
 export type SqlExportResult = CsvExportResult
 
-export interface XlsxExportRequest {
+export interface XlsxExportRequest extends ExportSelection {
     target: TransferTarget
     fileToken: string
     includeHeader: boolean

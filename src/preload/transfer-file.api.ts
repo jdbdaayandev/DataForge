@@ -9,5 +9,7 @@ export const transferFileAPI: TransferFileAPI = {
     exportJson: input => ipcRenderer.invoke(CHANNELS.EXPORT_JSON, input),
     exportSql: input => ipcRenderer.invoke(CHANNELS.EXPORT_SQL, input),
     exportXlsx: input => ipcRenderer.invoke(CHANNELS.EXPORT_XLSX, input),
+    exportStatus: () => ipcRenderer.invoke(CHANNELS.EXPORT_STATUS),
+    cancelExport: () => ipcRenderer.invoke(CHANNELS.EXPORT_CANCEL),
     release: token => ipcRenderer.invoke(CHANNELS.RELEASE, token)
 }

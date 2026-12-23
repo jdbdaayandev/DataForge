@@ -1,3 +1,4 @@
+import { buildExportSelect, checkExport, reportExport, commitExport } from './export-job'
 import mysql from 'mysql2/promise'
 import { open, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -30,11 +31,15 @@ export async function exportCsv(owner: number, input: CsvExportRequest): Promise
     try {
         assertSession()
         await connection.query('START TRANSACTION READ ONLY')
-        const [raw, fields] = await connection.query({ sql: `SELECT * FROM ${qualifyTable(target.table)} LIMIT ${MAX_ROWS + 1}`, rowsAsArray: true, timeout })
+        const table = qualifyTable(target.table)
+        const [metadata] = await connection.query({ sql: `SHOW FULL COLUMNS FROM ${table}`, rowsAsArray: true, timeout })
+        checkExport(owner)
+        const [raw, fields] = await connection.query({ sql: buildExportSelect(table, metadata, input), rowsAsArray: true, timeout })
         assertSession()
         if (!Array.isArray(raw) || !fields?.length || raw.some(row => !Array.isArray(row) || row.length !== fields.length)) throw new Error('Unsupported export result.')
         if (raw.length > MAX_ROWS) throw new Error('CSV export exceeds the 100,000 row limit.')
         const columns = fields.map(field => field.name)
+        checkExport(owner)
         const handle = await open(temporary, 'wx', 0o600)
         created = true
         let bytes = 0
@@ -47,6 +52,7 @@ export async function exportCsv(owner: number, input: CsvExportRequest): Promise
             if (input.utf8Bom) await write('\uFEFF')
             if (options.includeHeader) await write(serializeCsv({ columns, rows: [], options }))
             for (let offset = 0; offset < raw.length; offset += 250) {
+                reportExport(owner, offset, raw.length)
                 assertSession()
                 resolveTransferFile(owner, fileToken, 'export', 'csv')
                 const rows = (raw.slice(offset, offset + 250) as unknown as unknown[][]).map(row => row.map(normalizeDatabaseValue))
@@ -56,6 +62,8 @@ export async function exportCsv(owner: number, input: CsvExportRequest): Promise
         } finally { await handle.close() }
         assertSession()
         resolveTransferFile(owner, fileToken, 'export', 'csv')
+        reportExport(owner, raw.length, raw.length)
+        commitExport(owner)
         await rename(temporary, grant.path)
         created = false
         releaseTransferFile(owner, fileToken)

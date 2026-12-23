@@ -1,3 +1,4 @@
+import { buildExportSelect, checkExport, reportExport, commitExport } from './export-job'
 import mysql from 'mysql2/promise'
 import { Workbook } from 'exceljs'
 import { open, rename, unlink } from 'node:fs/promises'
@@ -32,7 +33,10 @@ export async function exportXlsx(owner: number, input: XlsxExportRequest): Promi
     try {
         assertLive()
         await connection.query('START TRANSACTION READ ONLY')
-        const [raw, fields] = await connection.query({ sql: `SELECT * FROM ${qualifyTable(target.table)} LIMIT ${MAX_ROWS + 1}`, rowsAsArray: true, timeout })
+        const table = qualifyTable(target.table)
+        const [metadata] = await connection.query({ sql: `SHOW FULL COLUMNS FROM ${table}`, rowsAsArray: true, timeout })
+        checkExport(owner)
+        const [raw, fields] = await connection.query({ sql: buildExportSelect(table, metadata, input), rowsAsArray: true, timeout })
         assertLive()
         if (!Array.isArray(raw) || !fields?.length || raw.some(row => !Array.isArray(row) || row.length !== fields.length)) throw new Error('Unsupported export result.')
         if (raw.length > MAX_ROWS || fields.length > 16384 || (raw.length + 1) * fields.length > MAX_CELLS) throw new Error('Excel export exceeds the row or cell limit.')
@@ -51,6 +55,7 @@ export async function exportXlsx(owner: number, input: XlsxExportRequest): Promi
             sheet.views = [{ state: 'frozen', ySplit: 1 }]
         }
         for (let offset = 0; offset < raw.length; offset += 250) {
+                reportExport(owner, offset, raw.length)
             assertLive()
             for (const row of raw.slice(offset, offset + 250) as unknown as unknown[][]) sheet.addRow(row.map(convert))
             await new Promise<void>(resolve => setImmediate(resolve))
@@ -58,10 +63,13 @@ export async function exportXlsx(owner: number, input: XlsxExportRequest): Promi
         const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
         if (buffer.length > MAX_BYTES) throw new Error('Excel export exceeds the 100 MiB output limit.')
         assertLive()
+        checkExport(owner)
         const handle = await open(temporary, 'wx', 0o600)
         created = true
         try { await handle.writeFile(buffer); await handle.sync() } finally { await handle.close() }
         assertLive()
+        reportExport(owner, raw.length, raw.length)
+        commitExport(owner)
         await rename(temporary, grant.path)
         created = false
         releaseTransferFile(owner, fileToken)

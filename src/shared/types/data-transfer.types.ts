@@ -54,3 +54,10 @@ export interface JsonExportRequest {
 }
 
 export type JsonExportResult = CsvExportResult
+
+export interface SqlExportRequest {
+    target: TransferTarget
+    fileToken: string
+}
+
+export type SqlExportResult = CsvExportResult

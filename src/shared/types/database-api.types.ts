@@ -38,6 +38,7 @@ export interface DatabaseAPI {
         onStatusChanged(callback: (session: DatabaseSessionInfo) => void): () => void
     }
     metadata: {
+        ddlDefinition(connectionId: string, expectedConnectedAt: number, target: import('./ddl-viewer.types').DdlTarget): Promise<IPCResult<import('./ddl-viewer.types').DdlDefinition>>
         viewMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, viewName: string): Promise<IPCResult<import('./view-metadata.types').ViewMetadata>>
         procedureReplacementPreflight(connectionId: string, epoch: number, database: string, procedure: string, expected: string): Promise<IPCResult<import('./procedure-replacement-preflight.types').ProcedureReplacementPreflight>>
         procedureMetadata(connectionId: string, expectedConnectedAt: number, databaseName: string, procedureName: string): Promise<IPCResult<import('./procedure-metadata.types').ProcedureMetadata>>

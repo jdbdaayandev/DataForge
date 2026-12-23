@@ -34,6 +34,7 @@ export const databaseAPI: DatabaseAPI = {
         }
     },
     metadata: {
+        ddlDefinition: (id, epoch, target) => ipcRenderer.invoke(CHANNELS.METADATA.DDL_DEFINITION, id, epoch, target),
         viewMetadata: (id, epoch, database, view) => ipcRenderer.invoke(CHANNELS.METADATA.VIEW_METADATA, id, epoch, database, view),
         procedureReplacementPreflight: (id, epoch, database, procedure, expected) => ipcRenderer.invoke(CHANNELS.METADATA.PROCEDURE_REPLACEMENT_PREFLIGHT, id, epoch, database, procedure, expected),
         procedureMetadata: (id, epoch, database, procedure) => ipcRenderer.invoke(CHANNELS.METADATA.PROCEDURE_METADATA, id, epoch, database, procedure),

@@ -4,6 +4,7 @@ import { dropTrigger } from '../database/metadata/trigger-drop'
 import { createTrigger } from '../database/metadata/trigger-create'
 import type { TriggerDefinition } from '@shared/types/trigger-designer.types'
 import { loadTriggerMetadata } from '../database/metadata/trigger-metadata'
+import { loadDdlDefinition } from '../database/metadata/ddl-viewer'
 import { loadEventMetadata } from '../database/metadata/event-metadata'
 import { callFunction } from '../database/metadata/function-call'
 import { dropFunction } from '../database/metadata/function-drop'
@@ -533,6 +534,12 @@ export function registerDatabaseIPC(): void {
         if (typeof database !== 'string' || !database.length || database.length > 255 || database.includes('\0')) throw new Error('Invalid database name.')
         if (typeof triggerName !== 'string' || !triggerName.length || triggerName.length > 255 || triggerName.includes('\0')) throw new Error('Invalid trigger name.')
         return loadTriggerMetadata(() => connectionManager.resolveExecutionConfig(id, epoch), database, triggerName)
+    })
+
+    handle(CHANNELS.METADATA.DDL_DEFINITION, (rawId, epoch, target) => {
+        const id = validateConnectionId(rawId)
+        if (typeof epoch !== 'number' || !Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Invalid session.')
+        return loadDdlDefinition(() => connectionManager.resolveExecutionConfig(id, epoch), target)
     })
 
     handle(CHANNELS.METADATA.EVENT_METADATA, (rawId, epoch, database, eventName) => {

@@ -196,10 +196,7 @@ export function createSqlEditorTheme(
 
     const syntax = SYNTAX_PALETTES[theme]
 
-    const background =
-        theme === 'dark'
-            ? colors.surface
-            : colors.background
+    const background = colors.background
 
     const selection = withAlpha(
         colors.primary,

@@ -28,6 +28,7 @@ export const DATABASE_CHANNELS = {
         PROCEDURE_METADATA: 'database:metadata:procedure-metadata',
         FUNCTION_METADATA: 'database:metadata:function-metadata',
         TRIGGER_METADATA: 'database:metadata:trigger-metadata',
+        DDL_DEFINITION: 'database:metadata:ddl-definition',
         EVENT_METADATA: 'database:metadata:event-metadata',
         TABLE_PROPERTIES: 'database:metadata:table-properties',
         PROPERTIES: 'database:metadata:properties',

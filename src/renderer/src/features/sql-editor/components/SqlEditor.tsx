@@ -1,4 +1,7 @@
-import '../config/monaco.config'
+import {
+    getCurrentMonacoTheme,
+    syncMonacoTheme
+} from '../config/monaco.config'
 
 import Editor from '@monaco-editor/react'
 
@@ -9,8 +12,7 @@ import type {
 
 import {
     useEffect,
-    useRef,
-    useSyncExternalStore
+    useRef
 } from 'react'
 
 import { LoaderCircle } from 'lucide-react'
@@ -19,56 +21,14 @@ import type {
     SqlEditorProps
 } from '../types/sql-editor.types'
 
-import {
-    useThemeStore,
-    type ResolvedTheme
-} from '@/stores/theme.store'
-
-import {
-    getSqlEditorThemeName,
-    registerSqlEditorThemes
-} from '../themes/sql-editor.themes'
-
 // =========================================
-// System appearance subscription
+// Before mount
 // =========================================
 
-const SYSTEM_THEME_QUERY =
-    '(prefers-color-scheme: dark)'
-
-function subscribeSystemTheme(
-    callback: () => void
-): () => void {
-
-    const media = window.matchMedia(
-        SYSTEM_THEME_QUERY
+const handleBeforeMount: BeforeMount = api => {
+    api.editor.setTheme(
+        getCurrentMonacoTheme()
     )
-
-    media.addEventListener('change', callback)
-
-    return () => {
-
-        media.removeEventListener(
-            'change',
-            callback
-        )
-    }
-}
-
-function getSystemTheme(): boolean {
-
-    return window.matchMedia(
-        SYSTEM_THEME_QUERY
-    ).matches
-}
-
-// =========================================
-// Register themes before editor creation
-// =========================================
-
-const handleBeforeMount: BeforeMount = monaco => {
-
-    registerSqlEditorThemes(monaco)
 }
 
 // =========================================
@@ -76,186 +36,119 @@ const handleBeforeMount: BeforeMount = monaco => {
 // =========================================
 
 export default function SqlEditor({
-
     value,
-
     onChange,
-
     onMount,
-
     onPositionChange,
-
     readOnly = false,
-
     fontSize = 13,
-
     tabSize = 4,
-
     minimap = false,
-
     wordWrap = false,
-
     onExecute
-
 }: SqlEditorProps): React.JSX.Element {
-
-    // -------------------------------------
-    // Application theme
-    // -------------------------------------
-
-    const theme = useThemeStore(
-        state => state.theme
-    )
-
-    const systemDark = useSyncExternalStore(
-
-        subscribeSystemTheme,
-
-        getSystemTheme,
-
-        () => false
-    )
-
-    const resolvedTheme: ResolvedTheme =
-
-        theme === 'system'
-
-            ? systemDark
-                ? 'dark'
-                : 'light'
-
-            : theme
-
-    const editorTheme =
-        getSqlEditorThemeName(resolvedTheme)
-
-    // -------------------------------------
-    // Callback references
-    // -------------------------------------
 
     const executeRef = useRef(onExecute)
 
     const positionRef = useRef(onPositionChange)
 
     useEffect(() => {
-
         executeRef.current = onExecute
-
         positionRef.current = onPositionChange
-
     }, [
         onExecute,
         onPositionChange
     ])
 
-    // -------------------------------------
+    // =====================================
     // Editor mount
-    // -------------------------------------
+    // =====================================
 
     const handleMount: OnMount = (
         instance,
-        monaco
+        api
     ) => {
 
-        instance.addCommand(
+        syncMonacoTheme()
 
-            monaco.KeyMod.CtrlCmd |
-            monaco.KeyCode.Enter,
+        instance.layout()
 
-            () => executeRef.current?.()
-        )
+        if (!readOnly) {
+            instance.addCommand(
+                api.KeyMod.CtrlCmd |
+                api.KeyCode.Enter,
+                () => executeRef.current?.()
+            )
+        }
 
         instance.onDidChangeCursorPosition(event => {
-
             positionRef.current?.({
-
-                lineNumber:
-                    event.position.lineNumber,
-
-                column:
-                    event.position.column
+                lineNumber: event.position.lineNumber,
+                column: event.position.column
             })
         })
 
         const position = instance.getPosition()
 
         if (position) {
-
             positionRef.current?.({
-
-                lineNumber:
-                    position.lineNumber,
-
-                column:
-                    position.column
+                lineNumber: position.lineNumber,
+                column: position.column
             })
         }
 
         onMount?.(instance)
     }
 
-    // -------------------------------------
+    // =====================================
     // Render
-    // -------------------------------------
+    // =====================================
 
     return (
-
         <div
             className="
                 relative h-full min-h-0 min-w-0
                 overflow-hidden bg-background
             "
         >
-
             <Editor
-
                 height="100%"
-
                 width="100%"
-
                 language="sql"
-
-                theme={editorTheme}
-
+                theme={getCurrentMonacoTheme()}
                 value={value}
-
                 beforeMount={handleBeforeMount}
-
                 onMount={handleMount}
-
                 onChange={next => {
-
                     onChange(next ?? '')
                 }}
-
                 loading={
-
                     <div
                         className="
                             flex items-center gap-2
                             text-xs text-muted
                         "
                     >
-
                         <LoaderCircle
                             size={16}
                             className="animate-spin"
                         />
 
                         Initializing SQL editor...
-
                     </div>
                 }
-
                 options={{
-
                     // ---------------------
                     // General
                     // ---------------------
 
                     automaticLayout: true,
 
-                    ariaLabel: 'SQL query editor',
+                    autoDetectHighContrast: false,
+
+                    ariaLabel: readOnly
+                        ? 'SQL definition viewer'
+                        : 'SQL query editor',
 
                     readOnly,
 
@@ -329,16 +222,12 @@ export default function SqlEditor({
                     // ---------------------
 
                     bracketPairColorization: {
-
                         enabled: true
                     },
 
                     guides: {
-
                         bracketPairs: true,
-
                         indentation: true,
-
                         highlightActiveIndentation: true
                     },
 
@@ -354,14 +243,11 @@ export default function SqlEditor({
                     // Suggestions
                     // ---------------------
 
-                    suggestOnTriggerCharacters: true,
+                    suggestOnTriggerCharacters: !readOnly,
 
                     quickSuggestions: {
-
-                        other: true,
-
+                        other: !readOnly,
                         comments: false,
-
                         strings: false
                     },
 
@@ -378,9 +264,7 @@ export default function SqlEditor({
                     // ---------------------
 
                     minimap: {
-
                         enabled: minimap,
-
                         renderCharacters: false
                     },
 
@@ -397,9 +281,7 @@ export default function SqlEditor({
                     scrollBeyondLastLine: false,
 
                     scrollbar: {
-
                         verticalScrollbarSize: 10,
-
                         horizontalScrollbarSize: 10
                     },
 
@@ -408,9 +290,7 @@ export default function SqlEditor({
                     // ---------------------
 
                     padding: {
-
                         top: 12,
-
                         bottom: 12
                     },
 
@@ -431,7 +311,6 @@ export default function SqlEditor({
                     selectionHighlight: true
                 }}
             />
-
         </div>
     )
 }

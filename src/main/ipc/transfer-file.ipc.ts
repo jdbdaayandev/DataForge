@@ -1,8 +1,9 @@
+import { exportCsv } from '../database/transfer/csv-export.engine'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { TRANSFER_FILE_CHANNELS as CHANNELS } from '../../shared/constants/transfer-file.channels'
-import type { TransferFormat } from '../../shared/types/data-transfer.types'
+import type { TransferFormat, CsvExportRequest, CsvExportResult } from '../../shared/types/data-transfer.types'
 import type { TransferFileResult } from '../../shared/types/transfer-file.types'
 import { grantTransferFile, releaseOwnerTransferFiles, releaseTransferFile } from '../database/transfer/transfer-file.registry'
 
@@ -10,6 +11,7 @@ const MAX_IMPORT_BYTES = 100 * 1024 * 1024
 const labels: Record<TransferFormat, string> = { csv: 'CSV files', json: 'JSON files', sql: 'SQL files', xlsx: 'Excel workbooks' }
 const owners = new Set<number>()
 const busy = new Set<number>()
+const exporting = new Set<number>()
 
 export function registerTransferFileWindow(window: BrowserWindow): void {
     const contents = window.webContents
@@ -90,6 +92,17 @@ async function select(event: IpcMainInvokeEvent, direction: 'import' | 'export',
 export function registerTransferFileIPC(): void {
     ipcMain.handle(CHANNELS.SELECT_IMPORT, (event, format: unknown) => select(event, 'import', format))
     ipcMain.handle(CHANNELS.SELECT_EXPORT, (event, format: unknown, name: unknown) => select(event, 'export', format, name))
+    ipcMain.handle(CHANNELS.EXPORT_CSV, async (event, input: CsvExportRequest): Promise<CsvExportResult> => {
+        getWindow(event)
+        const owner = event.sender.id
+        if (exporting.has(owner)) return { status: 'error', message: 'An export is already running.' }
+        exporting.add(owner)
+        try {
+            return await exportCsv(owner, input)
+        } catch (error) {
+            return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'CSV export failed. Check the database connection and destination.' }
+        } finally { exporting.delete(owner) }
+    })
     ipcMain.handle(CHANNELS.RELEASE, (event, token: unknown) => {
         getWindow(event)
         if (typeof token === 'string' && token.length === 36) releaseTransferFile(event.sender.id, token)

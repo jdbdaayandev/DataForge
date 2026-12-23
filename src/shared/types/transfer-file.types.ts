@@ -1,4 +1,4 @@
-import type { TransferFormat } from './data-transfer.types'
+import type { TransferFormat, CsvExportRequest, CsvExportResult } from './data-transfer.types'
 
 export interface TransferFileSelection {
     token: string
@@ -15,5 +15,6 @@ export type TransferFileResult =
 export interface TransferFileAPI {
     selectImport(format: TransferFormat): Promise<TransferFileResult>
     selectExport(format: TransferFormat, suggestedName?: string): Promise<TransferFileResult>
+    exportCsv(input: CsvExportRequest): Promise<CsvExportResult>
     release(token: string): Promise<void>
 }

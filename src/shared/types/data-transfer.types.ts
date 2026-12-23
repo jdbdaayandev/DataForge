@@ -35,3 +35,14 @@ export interface TransferProgress {
     totalRows?: number
     message?: string
 }
+
+export interface CsvExportRequest {
+    target: TransferTarget
+    fileToken: string
+    options: CsvOptions
+    utf8Bom: boolean
+}
+
+export type CsvExportResult =
+    | { status: 'completed'; rows: number; bytes: number }
+    | { status: 'error'; message: string }

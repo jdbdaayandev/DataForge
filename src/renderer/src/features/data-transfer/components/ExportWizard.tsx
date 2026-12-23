@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileSpreadsheet, FileJson, FileCode, FileText } from 'lucide-react'
+import { FileSpreadsheet, FileJson, FileCode, FileText, CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react'
 import Dialog from '@/components/ui/Dialog'
 import Button from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -119,7 +119,7 @@ export default function ExportWizard({ target, onClose }: { target: TransferTarg
             </fieldset>}</> : step === 1 ? <section className="space-y-3">
                 <h3 className="font-semibold text-sm">Select columns ({selected.length}/{available.length})</h3>
                 {metadata.isLoading && <p>Loading table metadata…</p>}
-                {metadata.error && <p role="alert" className="text-warning">{metadata.error}</p>}
+                {metadata.error && <p role="alert" className="text-danger">{metadata.error}</p>}
                 <div className="flex gap-2"><Button variant="outline" onClick={() => setDraft(old => ({ ...old, columns: null }))}>Select all</Button><Button variant="outline" onClick={() => setDraft(old => ({ ...old, columns: [] }))}>Clear</Button><Button variant="outline" onClick={metadata.refresh}>Refresh</Button></div>
                 <div className="max-h-64 overflow-auto rounded border border-border divide-y divide-border">{available.map(c => <label key={c.name} className="flex items-center gap-3 p-2 text-sm"><input type="checkbox" checked={selected.some(x => x.name === c.name)} onChange={e => { const checked = e.target.checked; setDraft(old => ({ ...old, columns: checked ? [...selected.map(x => x.name), c.name] : selected.filter(x => x.name !== c.name).map(x => x.name) })) }}/><span className="flex-1">{c.name}</span><span className="text-muted">{c.columnType}{c.primaryKey ? ' · PK' : ''}</span></label>)}</div>
                 {draft.format === 'sql' && <p className="text-xs text-muted">Generated columns are excluded. Partial SQL exports may require defaults on omitted columns.</p>}
@@ -133,13 +133,16 @@ export default function ExportWizard({ target, onClose }: { target: TransferTarg
                 <p className="text-xs text-muted">Current page, selected rows and grid filters are not connected yet. Exports will use committed data only.</p>
             </section> : step === 4 ? <section className="space-y-3 text-sm">
                 <h3 className="font-semibold">File destination</h3><Button variant="outline" loading={choosing} disabled={!live} onClick={() => void chooseFile()}>Choose destination…</Button>
-                <p>{file?.name ?? 'No destination selected'}</p>{fileError && <p role="alert" className="text-warning">{fileError}</p>}
+                <p>{file?.name ?? 'No destination selected'}</p>{fileError && <p role="alert" className="text-danger">{fileError}</p>}
                 <p className="text-xs text-muted">The file selection is temporary. No file is written at this step.</p>
             </section> : <section className="space-y-3 text-sm">
                 <h3 className="font-semibold">Review export configuration</h3>
                 <dl className="grid grid-cols-[auto_1fr] gap-2 rounded border border-border p-3"><dt>Table</dt><dd>{target.table.databaseName}.{target.table.tableName}</dd><dt>Format</dt><dd>{draft.format?.toUpperCase()}</dd><dt>Columns</dt><dd className="break-all">{selected.map(c => c.name).join(', ')}</dd><dt>Scope</dt><dd>{draft.scope === 'all' ? 'Entire table' : `First ${draft.rowLimit} rows by primary key`}</dd><dt>Destination</dt><dd className="break-all">{file?.name}</dd><dt>Settings</dt><dd>{draft.format === 'csv' ? `Delimiter: ${draft.csv.delimiter === '\t' ? 'Tab' : draft.csv.delimiter}; headers: ${draft.csv.includeHeader}; formula protection: ${draft.csv.protectFormulas}; BOM: ${draft.utf8Bom}; NULL: ${JSON.stringify(draft.csv.nullToken)}` : draft.format === 'json' ? `Pretty print: ${draft.prettyJson}` : draft.format === 'xlsx' ? `Headers: ${draft.xlsxHeader}` : 'Transactional INSERT statements'}</dd></dl>
-                {running && <div role="status" className="space-y-2"><p>{cancelling ? 'Cancellation requested…' : progress?.stage ?? 'Starting export…'}</p><progress className="w-full" max={Math.max(1, progress?.totalRows ?? 1)} value={progress?.totalRows === undefined ? undefined : progress.processedRows}/><p>{progress?.processedRows ?? 0} / {progress?.totalRows ?? '…'} rows</p></div>}
-                {result && <p role="status" className={result.status === 'error' ? 'text-warning' : 'text-muted'}>{result.status === 'completed' ? `Export completed: ${result.rows} rows, ${result.bytes} bytes.` : result.status === 'cancelled' ? 'Export cancelled. No new file was published.' : result.message}</p>}
+                {running && <div role="status" className="space-y-2 rounded border border-primary/30 bg-primary/5 p-3 text-primary"><p className="flex items-center gap-2"><Loader2 size={16} className="animate-spin" aria-hidden="true"/>{cancelling ? 'Cancellation requested…' : progress?.stage ?? 'Starting export…'}</p><progress className="w-full accent-primary" max={Math.max(1, progress?.totalRows ?? 1)} value={progress?.totalRows === undefined ? undefined : progress.processedRows}/><p>{progress?.processedRows ?? 0} / {progress?.totalRows ?? '…'} rows</p></div>}
+                {result && <div role={result.status === 'error' ? 'alert' : 'status'} className={cn('flex items-start gap-2 rounded border p-3', result.status === 'completed' ? 'border-success/30 bg-success/10 text-success' : result.status === 'cancelled' ? 'border-warning/30 bg-warning/10 text-warning' : 'border-danger/30 bg-danger/10 text-danger')}>
+                    {result.status === 'completed' ? <CheckCircle2 size={18} className="shrink-0" aria-hidden="true"/> : result.status === 'cancelled' ? <AlertTriangle size={18} className="shrink-0" aria-hidden="true"/> : <XCircle size={18} className="shrink-0" aria-hidden="true"/>}
+                    <div className="min-w-0 break-words"><p className="font-semibold">{result.status === 'completed' ? 'Export successful' : result.status === 'cancelled' ? 'Export cancelled' : 'Export failed'}</p><p className="mt-1">{result.status === 'completed' ? `${result.rows} rows, ${result.bytes} bytes exported.` : result.status === 'cancelled' ? 'No new file was published.' : result.message}</p></div>
+                </div>}
             </section>}
             <p className="mt-4 text-xs text-muted">Exports committed database records only. Existing destination files are replaced only when export succeeds.</p>
         </Dialog>

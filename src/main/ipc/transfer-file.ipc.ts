@@ -1,0 +1,104 @@
+import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { stat } from 'node:fs/promises'
+import { basename, extname } from 'node:path'
+import { TRANSFER_FILE_CHANNELS as CHANNELS } from '../../shared/constants/transfer-file.channels'
+import type { TransferFormat } from '../../shared/types/data-transfer.types'
+import type { TransferFileResult } from '../../shared/types/transfer-file.types'
+import { grantTransferFile, releaseOwnerTransferFiles, releaseTransferFile } from '../database/transfer/transfer-file.registry'
+
+const MAX_IMPORT_BYTES = 100 * 1024 * 1024
+const labels: Record<TransferFormat, string> = { csv: 'CSV files', json: 'JSON files', sql: 'SQL files', xlsx: 'Excel workbooks' }
+const owners = new Set<number>()
+const busy = new Set<number>()
+
+export function registerTransferFileWindow(window: BrowserWindow): void {
+    const contents = window.webContents
+    const owner = contents.id
+    owners.add(owner)
+    contents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+        if (isMainFrame && !isInPlace) releaseOwnerTransferFiles(owner)
+    })
+    contents.once('destroyed', () => {
+        owners.delete(owner)
+        busy.delete(owner)
+        releaseOwnerTransferFiles(owner)
+    })
+}
+
+function getWindow(event: IpcMainInvokeEvent): BrowserWindow {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed() || !owners.has(event.sender.id) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+        throw new Error('Invalid file request.')
+    }
+    return window
+}
+
+function validateFormat(value: unknown): TransferFormat {
+    if (value !== 'csv' && value !== 'json' && value !== 'sql' && value !== 'xlsx') throw new Error('Unsupported file format.')
+    return value
+}
+
+function validateExtension(path: string, format: TransferFormat): void {
+    if (extname(path).toLowerCase() !== `.${format}`) throw new Error(`Select a .${format} file.`)
+}
+
+function defaultName(value: unknown, format: TransferFormat): string {
+    if (value !== undefined && (typeof value !== 'string' || value.length > 200)) throw new Error('Invalid suggested filename.')
+    const name = typeof value === 'string' ? value.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) : ''
+    const stem = name.replace(/\.[^.]+$/, '') || 'dataforge-export'
+    return `${stem}.${format}`
+}
+
+async function select(event: IpcMainInvokeEvent, direction: 'import' | 'export', rawFormat: unknown, suggestedName?: unknown): Promise<TransferFileResult> {
+    const window = getWindow(event)
+    const owner = event.sender.id
+    const frame = event.senderFrame
+    if (busy.has(owner)) return { status: 'error', message: 'A file dialog is already open.' }
+    busy.add(owner)
+    try {
+        const format = validateFormat(rawFormat)
+        const filters = [{ name: labels[format], extensions: [format] }]
+        let path: string
+        let size: number | undefined
+        if (direction === 'import') {
+            const result = await dialog.showOpenDialog(window, { title: 'Select import file', properties: ['openFile'], filters })
+            if (result.canceled || !result.filePaths[0]) return { status: 'cancelled' }
+            path = result.filePaths[0]
+            validateExtension(path, format)
+            const info = await stat(path)
+            if (!info.isFile()) throw new Error('Select a regular file.')
+            if (info.size > MAX_IMPORT_BYTES) throw new Error('Import file exceeds the 100 MiB limit.')
+            size = info.size
+        } else {
+            const result = await dialog.showSaveDialog(window, { title: 'Save export file', defaultPath: defaultName(suggestedName, format), filters })
+            if (result.canceled || !result.filePath) return { status: 'cancelled' }
+            path = result.filePath
+            validateExtension(path, format)
+        }
+        if (window.isDestroyed() || !owners.has(owner) || event.senderFrame !== frame || event.sender.mainFrame !== frame) return { status: 'cancelled' }
+        const token = grantTransferFile({ owner, path, direction, format })
+        return { status: 'selected', file: { token, name: basename(path), format, ...(size === undefined ? {} : { size }) } }
+    } catch (error) {
+        // Avoid leaking absolute paths from filesystem errors to the renderer.
+        const message = error instanceof Error && !('code' in error) ? error.message : 'Unable to access the selected file.'
+        return { status: 'error', message }
+    } finally {
+        busy.delete(owner)
+    }
+}
+
+export function registerTransferFileIPC(): void {
+    ipcMain.handle(CHANNELS.SELECT_IMPORT, (event, format: unknown) => select(event, 'import', format))
+    ipcMain.handle(CHANNELS.SELECT_EXPORT, (event, format: unknown, name: unknown) => select(event, 'export', format, name))
+    ipcMain.handle(CHANNELS.RELEASE, (event, token: unknown) => {
+        getWindow(event)
+        if (typeof token === 'string' && token.length === 36) releaseTransferFile(event.sender.id, token)
+    })
+}
+
+export function unregisterTransferFileIPC(): void {
+    for (const channel of Object.values(CHANNELS)) ipcMain.removeHandler(channel)
+    for (const owner of owners) releaseOwnerTransferFiles(owner)
+    owners.clear()
+    busy.clear()
+}

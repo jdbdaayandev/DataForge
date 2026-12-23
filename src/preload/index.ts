@@ -19,6 +19,8 @@ import {
     databaseAPI
 } from './database.api'
 
+import { transferFileAPI } from './transfer-file.api'
+
 const api: DataForgeAPI = {
 
     window: {
@@ -64,7 +66,9 @@ const api: DataForgeAPI = {
         }
     },
 
-    database: databaseAPI
+    database: databaseAPI,
+
+    transferFile: transferFileAPI
 }
 
 contextBridge.exposeInMainWorld(

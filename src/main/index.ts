@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, dialog } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
+import { registerTransferFileIPC, registerTransferFileWindow, unregisterTransferFileIPC } from './ipc/transfer-file.ipc'
 import { registerWindowIPC, registerWindowEvents } from './ipc/window.ipc'
 import { registerDatabaseIPC, registerDatabaseWindow, unregisterDatabaseIPC } from './ipc/database.ipc'
 import { registerDatabaseDrivers, connectionManager, connectionRepository, credentialService } from './database'
@@ -44,6 +45,7 @@ async function createWindow(): Promise<void> {
         if (mainWindow === window) mainWindow = null
     })
     registerDatabaseWindow(window)
+    registerTransferFileWindow(window)
     registerWindowEvents(window)
 
     window.webContents.on('will-prevent-unload', event => {
@@ -127,6 +129,7 @@ async function initializeApplication(): Promise<void> {
         connectionManager.startHealthMonitoring()
         registerWindowIPC()
         registerDatabaseIPC()
+        registerTransferFileIPC()
         await createWindow()
         app.on('activate', () => {
             if (startupInProgress || shutdownStarted || mainWindow) return
@@ -162,6 +165,7 @@ app.on('will-quit', event => {
     shutdownStarted = true
     closeSplash()
     unregisterDatabaseIPC()
+    unregisterTransferFileIPC()
     const forceExitTimer = setTimeout(() => app.exit(0), 10000)
     void connectionManager.shutdown()
         .catch(() => console.error('Database connection cleanup failed.'))

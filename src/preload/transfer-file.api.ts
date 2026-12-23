@@ -1,0 +1,9 @@
+import { ipcRenderer } from 'electron'
+import { TRANSFER_FILE_CHANNELS as CHANNELS } from '../shared/constants/transfer-file.channels'
+import type { TransferFileAPI } from '../shared/types/transfer-file.types'
+
+export const transferFileAPI: TransferFileAPI = {
+    selectImport: format => ipcRenderer.invoke(CHANNELS.SELECT_IMPORT, format),
+    selectExport: (format, suggestedName) => ipcRenderer.invoke(CHANNELS.SELECT_EXPORT, format, suggestedName),
+    release: token => ipcRenderer.invoke(CHANNELS.RELEASE, token)
+}

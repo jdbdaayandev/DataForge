@@ -9,7 +9,7 @@ export interface CsvImportOptions {
 // Preserve strings (including leading zeroes and empty fields). Conversion belongs to mapping.
 export function parseCsvImport(data: Uint8Array, options: CsvImportOptions = {}, previewLimit: number = IMPORT_LIMITS.previewRows): ImportPreview {
     const delimiter = options.delimiter ?? ','
-    if (![',', ';', '\t'].includes(delimiter) || !Number.isInteger(previewLimit) || previewLimit < 1 || previewLimit > IMPORT_LIMITS.previewRows || (options.headers !== undefined && typeof options.headers !== 'boolean')) throw new Error('Invalid CSV options.')
+    if (![',', ';', '\t'].includes(delimiter) || !Number.isInteger(previewLimit) || previewLimit < 1 || previewLimit > IMPORT_LIMITS.rows || (options.headers !== undefined && typeof options.headers !== 'boolean')) throw new Error('Invalid CSV options.')
     if (data.byteLength > IMPORT_LIMITS.bytes) throw new Error('CSV exceeds file size limit.')
     const text = new TextDecoder('utf-8', { fatal: true }).decode(data)
     let columns: string[] = [], row: string[] = [], field = '', state: 'start' | 'plain' | 'quoted' | 'closed' = 'start'
@@ -28,7 +28,7 @@ export function parseCsvImport(data: Uint8Array, options: CsvImportOptions = {},
             if (options.headers !== false) { row = []; started = false; return }
         }
         if (row.length !== width) throw new Error(`CSV record ${count + 1} has an inconsistent column count.`)
-        if (++count > IMPORT_LIMITS.rows) throw new Error('CSV row limit exceeded.')
+        if (++count > IMPORT_LIMITS.rows || count * width > 2000000) throw new Error('CSV row limit exceeded.')
         if (rows.length < previewLimit) rows.push(row)
         row = []; started = false
     }

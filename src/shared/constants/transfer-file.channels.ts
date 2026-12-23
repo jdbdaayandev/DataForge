@@ -7,5 +7,9 @@ export const TRANSFER_FILE_CHANNELS = {
     EXPORT_JSON: 'transfer-file:export-json',
     EXPORT_SQL: 'transfer-file:export-sql',
     EXPORT_XLSX: 'transfer-file:export-xlsx',
+    IMPORT_REVIEW: 'transfer-file:import-review',
+    IMPORT_EXECUTE: 'transfer-file:import-execute',
+    IMPORT_STATUS: 'transfer-file:import-status',
+    IMPORT_CANCEL: 'transfer-file:import-cancel',
     RELEASE: 'transfer-file:release'
 } as const

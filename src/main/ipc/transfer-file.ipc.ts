@@ -1,3 +1,5 @@
+import { reviewImport, executeImport, importStatus, cancelImport } from '../database/transfer/import-job'
+import type { ImportReviewRequest, ImportExecutionRequest, ImportReviewResult, ImportExecutionResult } from '../../shared/types/import.types'
 import { beginExport, endExport, exportStatus, cancelExport, ExportCancelled } from '../database/transfer/export-job'
 import { exportXlsx } from '../database/transfer/xlsx-export.engine'
 import { exportSql } from '../database/transfer/sql-export.engine'
@@ -25,6 +27,7 @@ export function registerTransferFileWindow(window: BrowserWindow): void {
         if (isMainFrame && !isInPlace) releaseOwnerTransferFiles(owner)
     })
     contents.once('destroyed', () => {
+        cancelImport(owner)
         owners.delete(owner)
         busy.delete(owner)
         releaseOwnerTransferFiles(owner)
@@ -150,6 +153,22 @@ export function registerTransferFileIPC(): void {
     })
     ipcMain.handle(CHANNELS.EXPORT_STATUS, event => { getWindow(event); return exportStatus(event.sender.id) })
     ipcMain.handle(CHANNELS.EXPORT_CANCEL, event => { getWindow(event); return cancelExport(event.sender.id) })
+    ipcMain.handle(CHANNELS.IMPORT_REVIEW, async (event, input: ImportReviewRequest): Promise<ImportReviewResult> => {
+        getWindow(event)
+        const owner = event.sender.id
+        if (busy.has(owner)) return { status: 'error', message: 'Another file operation is running.' }
+        busy.add(owner)
+        try { return { status: 'completed', preview: await reviewImport(owner,input) } }
+        catch (error) { return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'Unable to preview import.' } }
+        finally { busy.delete(owner) }
+    })
+    ipcMain.handle(CHANNELS.IMPORT_EXECUTE, async (event, input: ImportExecutionRequest): Promise<ImportExecutionResult> => {
+        getWindow(event)
+        try { return await executeImport(event.sender.id,input) }
+        catch (error) { return { status: 'error', message: error instanceof Error && !('code' in error) ? error.message : 'Unable to start import.' } }
+    })
+    ipcMain.handle(CHANNELS.IMPORT_STATUS, event => { getWindow(event); return importStatus(event.sender.id) })
+    ipcMain.handle(CHANNELS.IMPORT_CANCEL, event => { getWindow(event); return cancelImport(event.sender.id) })
     ipcMain.handle(CHANNELS.RELEASE, (event, token: unknown) => {
         getWindow(event)
         if (typeof token === 'string' && token.length === 36) releaseTransferFile(event.sender.id, token)

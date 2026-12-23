@@ -11,5 +11,9 @@ export const transferFileAPI: TransferFileAPI = {
     exportXlsx: input => ipcRenderer.invoke(CHANNELS.EXPORT_XLSX, input),
     exportStatus: () => ipcRenderer.invoke(CHANNELS.EXPORT_STATUS),
     cancelExport: () => ipcRenderer.invoke(CHANNELS.EXPORT_CANCEL),
+    reviewImport: input => ipcRenderer.invoke(CHANNELS.IMPORT_REVIEW, input),
+    executeImport: input => ipcRenderer.invoke(CHANNELS.IMPORT_EXECUTE, input),
+    importStatus: () => ipcRenderer.invoke(CHANNELS.IMPORT_STATUS),
+    cancelImport: () => ipcRenderer.invoke(CHANNELS.IMPORT_CANCEL),
     release: token => ipcRenderer.invoke(CHANNELS.RELEASE, token)
 }

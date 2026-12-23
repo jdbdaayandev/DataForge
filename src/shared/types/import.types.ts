@@ -11,3 +11,9 @@ export interface ImportPlan extends ImportSource {
     conflictPolicy: 'abort'
 }
 export type ImportPreviewResult = { status: 'completed'; preview: ImportPreview } | { status: 'error'; message: string }
+export interface ImportOptions { delimiter?: ',' | ';' | '\t'; headers?: boolean }
+export interface ImportReviewRequest extends ImportSource { options?: ImportOptions }
+export interface ImportReview extends ImportPreview { totalRows: number; digest: string }
+export type ImportReviewResult = { status: 'completed'; preview: ImportReview } | { status: 'error'; message: string }
+export interface ImportExecutionRequest extends ImportPlan { options?: ImportOptions; digest: string; confirmed: true }
+export type ImportExecutionResult = { status: 'completed'; rows: number } | { status: 'cancelled' } | { status: 'error' | 'unknown'; message: string }

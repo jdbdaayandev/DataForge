@@ -1,3 +1,4 @@
+import ImportWizard from '@/features/data-transfer/components/ImportWizard'
 import ExportWizard from '@/features/data-transfer/components/ExportWizard'
 import Button from '@/components/ui/Button'
 import { useConnectionSessionStore } from '@/features/connections/stores/connection-session.store'
@@ -170,17 +171,18 @@ export default function TablePage({
     // =====================================
 
     const node = tab.node
+    const [importTarget, setImportTarget] = useState<TransferTarget | null>(null)
     const [exportTarget, setExportTarget] = useState<TransferTarget | null>(null)
     const session = useConnectionSessionStore(state => node.connectionId ? state.sessions[node.connectionId] : undefined)
     const connectionPending = useConnectionSessionStore(state => !!node.connectionId && state.pendingIds.includes(node.connectionId))
     const canExport = node.type === 'table' && !!node.connectionId && !!node.databaseName && !connectionPending && session?.status === 'connected' && typeof session.connectedAt === 'number' && !navigationLocked
 
-    function openExport(): void {
+    function openExport(direction: 'export' | 'import' = 'export'): void {
         const id = node.connectionId
         const state = useConnectionSessionStore.getState()
         const current = id ? state.sessions[id] : undefined
         if (!id || !node.databaseName || node.type !== 'table' || state.pendingIds.includes(id) || current?.status !== 'connected' || typeof current.connectedAt !== 'number' || useWorkspaceLockStore.getState().getLock(tab.id) || useTabsStore.getState().tabs.find(item => item.id === tab.id)?.dirty) return
-        setExportTarget({ connectionId: id, expectedConnectedAt: current.connectedAt, table: { databaseName: node.databaseName, schemaName: node.schemaName, tableName: node.tableName ?? node.name } })
+        (direction === 'import' ? setImportTarget : setExportTarget)({ connectionId: id, expectedConnectedAt: current.connectedAt, table: { databaseName: node.databaseName, schemaName: node.schemaName, tableName: node.tableName ?? node.name } })
     }
 
     const gridId = JSON.stringify([
@@ -506,7 +508,9 @@ export default function TablePage({
                 </div>
 
                 {renderStatus()}
-                <Button size="sm" variant="outline" disabled={!canExport} onClick={openExport}><Download size={14}/> Export</Button>
+                <Button size="sm" variant="outline" disabled={!canExport} onClick={() => openExport()}><Download size={14}/> Export</Button>
+                <Button size="sm" variant="outline" disabled={!canExport} onClick={() => openExport('import')}>Import</Button>
+                {importTarget && <ImportWizard target={importTarget} onClose={() => setImportTarget(null)} />}
                 {exportTarget && <ExportWizard target={exportTarget} onClose={() => setExportTarget(null)} />}
 
                 <span
